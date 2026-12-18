@@ -1,0 +1,9 @@
+[package]
+name = "hex_conquest"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+macroquad = "0.4"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "0.8"

@@ -1,0 +1,179 @@
+# =====================================================================
+#  Hex Conquest - fichier de configuration (V0 demo)
+#  Modifie les valeurs puis relance le jeu : pas besoin de recompiler.
+# =====================================================================
+
+[jeu]
+ticks_par_seconde   = 64      # frequence de mise a jour de la simulation (64 fps logiques)
+or_depart           = 2500    # or du joueur au depart
+soldats_depart      = 2500    # soldats dans la ville de depart (niveau 1)
+niveau_ville_depart = 1
+villes_neutres      = 25      # nombre de villes neutres sur l'ile
+niveau_neutre       = 1       # niveau de toutes les villes neutres
+niveau_max_joueur   = 15      # niveau max des villes du joueur
+niveau_max_ia       = 10      # niveau max des villes de l'IA bleue
+secondes_par_case   = 3.0     # temps de deplacement d'une armee sur une case hexagonale
+neutres_produisent  = false   # true = les villes neutres produisent aussi des soldats
+
+[carte]
+largeur        = 46     # nombre de colonnes d'hexagones
+hauteur        = 32     # nombre de lignes d'hexagones
+taille_hex     = 18.0   # rayon d'un hexagone (pixels, zoom 1)
+distance_min_villes = 4 # distance minimale (en cases) entre deux villes
+seed           = 0      # 0 = carte aleatoire a chaque partie, sinon carte fixe
+montagnes_pct  = 12     # % des plaines transformees en montagnes (grises, infranchissables)
+
+[ia]
+# L'IA bleue part de la ville la plus eloignee de ta capitale.
+active         = true
+or_depart      = 2500
+soldats_depart = 2500
+reflexion_s    = 1.5    # elle decide toutes les 1.5 s de jeu
+marge_attaque  = 1.15   # elle attaque seulement si elle a 15% de plus que la defense
+reserve        = 0.2    # elle garde 20% de ses soldats dans chaque ville
+attaques_max   = 3      # max 3 armees bleues en route en meme temps
+# Elle vise en priorite les villes les plus proches de sa capitale.
+
+[commandant]
+# Barre d'XP exponentielle : le 1er point coute xp_base, chaque suivant x xp_facteur
+#   (100, 150, 225, 338, ...). 1 point = +5% dans un des 3 bonus :
+#   degats  : +x% de puissance d'attaque
+#   vitesse : +x% de vitesse de deplacement des armees
+#   revenus : +x% de production d'or et de soldats
+xp_base           = 100
+xp_facteur        = 1.5
+pct_par_point     = 5
+bonus_max         = 50    # maximum par bonus (%)
+xp_par_soldat_tue = 0.1   # XP gagnee par soldat ennemi tue (attaque ou defense)
+xp_par_conquete   = 50    # XP par ville prise, x niveau de la ville
+
+# ---------------------------------------------------------------------
+#  Stats des villes par niveau
+#   prod_unite      : soldats produits par seconde
+#   prod_gold       : or produit par seconde
+#   rempart         : bonus de defense en % (+x%)
+#                     rempart 1  -> 1000 soldats defendent comme 1010
+#                     rempart 10 -> 1000 soldats defendent comme 1100
+#   min_gold_update : or necessaire pour passer A ce niveau (0 = niveau de base)
+#   soldats_neutre  : soldats d'une ville neutre de ce niveau au debut
+# ---------------------------------------------------------------------
+
+[[niveaux]]
+level = 1
+prod_unite = 1
+prod_gold = 1
+rempart = 1
+min_gold_update = 0
+soldats_neutre = 1000
+
+[[niveaux]]
+level = 2
+prod_unite = 2
+prod_gold = 2
+rempart = 2
+min_gold_update = 50
+soldats_neutre = 2000
+
+[[niveaux]]
+level = 3
+prod_unite = 3
+prod_gold = 3
+rempart = 3
+min_gold_update = 75
+soldats_neutre = 3000
+
+[[niveaux]]
+level = 4
+prod_unite = 4
+prod_gold = 4
+rempart = 4
+min_gold_update = 100
+soldats_neutre = 4000
+
+[[niveaux]]
+level = 5
+prod_unite = 5
+prod_gold = 5
+rempart = 5
+min_gold_update = 125
+soldats_neutre = 5000
+
+[[niveaux]]
+level = 6
+prod_unite = 6
+prod_gold = 6
+rempart = 6
+min_gold_update = 150
+soldats_neutre = 6000
+
+[[niveaux]]
+level = 7
+prod_unite = 7
+prod_gold = 7
+rempart = 7
+min_gold_update = 175
+soldats_neutre = 7000
+
+[[niveaux]]
+level = 8
+prod_unite = 8
+prod_gold = 8
+rempart = 8
+min_gold_update = 200
+soldats_neutre = 8000
+
+[[niveaux]]
+level = 9
+prod_unite = 9
+prod_gold = 9
+rempart = 9
+min_gold_update = 225
+soldats_neutre = 9000
+
+[[niveaux]]
+level = 10
+prod_unite = 10
+prod_gold = 10
+rempart = 10
+min_gold_update = 250
+soldats_neutre = 10000
+
+[[niveaux]]
+level = 11
+prod_unite = 11
+prod_gold = 11
+rempart = 11
+min_gold_update = 275
+soldats_neutre = 11000
+
+[[niveaux]]
+level = 12
+prod_unite = 12
+prod_gold = 12
+rempart = 12
+min_gold_update = 300
+soldats_neutre = 12000
+
+[[niveaux]]
+level = 13
+prod_unite = 13
+prod_gold = 13
+rempart = 13
+min_gold_update = 325
+soldats_neutre = 13000
+
+[[niveaux]]
+level = 14
+prod_unite = 14
+prod_gold = 14
+rempart = 14
+min_gold_update = 350
+soldats_neutre = 14000
+
+[[niveaux]]
+level = 15
+prod_unite = 15
+prod_gold = 15
+rempart = 15
+min_gold_update = 375
+soldats_neutre = 15000

@@ -1,0 +1,165 @@
+//! Chargement du fichier `config/config.toml`.
+//! Si le fichier est absent ou invalide, la config embarquee dans l'exe est utilisee.
+
+use serde::Deserialize;
+
+const CONFIG_EMBARQUEE: &str = include_str!("../config/config.toml");
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Config {
+    pub jeu: JeuConfig,
+    pub carte: CarteConfig,
+    #[serde(default)]
+    pub ia: IaConfig,
+    #[serde(default)]
+    pub commandant: CommandantConfig,
+    pub niveaux: Vec<NiveauConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct IaConfig {
+    pub active: bool,
+    pub or_depart: f64,
+    pub soldats_depart: f64,
+    pub reflexion_s: f64,    // l'IA decide toutes les X secondes de jeu
+    pub marge_attaque: f64,  // n'attaque que si ses soldats >= defense x marge
+    pub reserve: f64,        // part des soldats gardee en defense (0.2 = 20%)
+    pub attaques_max: usize, // nombre max d'armees bleues en route en meme temps
+}
+
+impl Default for IaConfig {
+    fn default() -> Self {
+        IaConfig { active: true, or_depart: 2500.0, soldats_depart: 2500.0, reflexion_s: 1.5, marge_attaque: 1.15, reserve: 0.2, attaques_max: 3 }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct CommandantConfig {
+    pub xp_base: f64,           // XP pour le 1er point
+    pub xp_facteur: f64,        // chaque point suivant coute xp_facteur fois plus
+    pub pct_par_point: u32,     // 1 point = +5%
+    pub bonus_max: u32,         // max par bonus (en %)
+    pub xp_par_soldat_tue: f64, // XP par soldat ennemi tue
+    pub xp_par_conquete: f64,   // XP par conquete (x niveau de la ville)
+}
+
+impl Default for CommandantConfig {
+    fn default() -> Self {
+        CommandantConfig {
+            xp_base: 100.0,
+            xp_facteur: 1.5,
+            pct_par_point: 5,
+            bonus_max: 50,
+            xp_par_soldat_tue: 0.1,
+            xp_par_conquete: 50.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct JeuConfig {
+    pub ticks_par_seconde: u32,
+    pub or_depart: f64,
+    pub soldats_depart: f64,
+    pub niveau_ville_depart: u32,
+    pub villes_neutres: usize,
+    pub secondes_par_case: f64,
+    pub neutres_produisent: bool,
+    #[serde(default = "un")]
+    pub niveau_neutre: u32,
+    #[serde(default = "quinze")]
+    pub niveau_max_joueur: u32,
+    #[serde(default = "dix")]
+    pub niveau_max_ia: u32,
+}
+
+fn un() -> u32 {
+    1
+}
+fn quinze() -> u32 {
+    15
+}
+fn dix() -> u32 {
+    10
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CarteConfig {
+    pub largeur: i32,
+    pub hauteur: i32,
+    pub taille_hex: f32,
+    pub distance_min_villes: i32,
+    pub seed: u64,
+    #[serde(default = "montagnes_defaut")]
+    pub montagnes_pct: f32,
+}
+
+fn montagnes_defaut() -> f32 {
+    12.0
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NiveauConfig {
+    pub level: u32,
+    pub prod_unite: f64,
+    pub prod_gold: f64,
+    pub rempart: f64,
+    pub min_gold_update: f64,
+    pub soldats_neutre: f64,
+}
+
+impl NiveauConfig {
+    /// Rempart = bonus de defense en pourcentage : rempart 10 -> x1.10.
+    pub fn multiplicateur_defense(&self) -> f64 {
+        (1.0 + self.rempart / 100.0).max(0.0001)
+    }
+}
+
+impl Config {
+    /// Cherche `config/config.toml` a cote de l'exe puis dans le dossier courant.
+    pub fn charger() -> (Config, String) {
+        let mut chemins = vec![std::path::PathBuf::from("config/config.toml")];
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                chemins.insert(0, dir.join("config").join("config.toml"));
+            }
+        }
+        for c in chemins {
+            if let Ok(txt) = std::fs::read_to_string(&c) {
+                match toml::from_str::<Config>(&txt) {
+                    Ok(cfg) => return (cfg.valider(), format!("Config : {}", c.display())),
+                    Err(e) => eprintln!("Config invalide ({}) : {e}", c.display()),
+                }
+            }
+        }
+        let cfg: Config = toml::from_str(CONFIG_EMBARQUEE).expect("config embarquee invalide");
+        (cfg.valider(), "Config : embarquee (fichier introuvable)".to_string())
+    }
+
+    fn valider(mut self) -> Config {
+        self.niveaux.sort_by_key(|n| n.level);
+        assert!(!self.niveaux.is_empty(), "il faut au moins un niveau dans la config");
+        self.jeu.ticks_par_seconde = self.jeu.ticks_par_seconde.max(1);
+        self
+    }
+
+    pub fn niveau_max(&self) -> u32 {
+        self.niveaux.last().map(|n| n.level).unwrap_or(1)
+    }
+
+    /// Stats d'un niveau (le plus proche si absent).
+    pub fn niveau(&self, level: u32) -> &NiveauConfig {
+        self.niveaux
+            .iter()
+            .find(|n| n.level == level)
+            .unwrap_or_else(|| {
+                if level < self.niveaux[0].level {
+                    &self.niveaux[0]
+                } else {
+                    self.niveaux.last().unwrap()
+                }
+            })
+    }
+}

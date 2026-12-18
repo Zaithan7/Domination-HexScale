@@ -1,0 +1,813 @@
+//! Etat du jeu et regles : villes, production, armees, combats, ameliorations,
+//! commandant (XP) et IA bleue (voir `ia.rs`).
+
+use crate::alea::Alea;
+use crate::carte::{Carte, Case};
+use crate::config::Config;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Proprio {
+    Joueur,
+    Ia,
+    Neutre,
+}
+
+pub struct Ville {
+    pub nom: String,
+    pub case: Case,
+    pub proprio: Proprio,
+    pub level: u32,
+    pub soldats: f64,
+}
+
+pub struct Armee {
+    pub proprio: Proprio,
+    pub soldats: f64,
+    #[allow(dead_code)] // utile pour les rapports des versions suivantes
+    pub depart: usize,
+    pub cible: usize,
+    pub chemin: Vec<Case>,
+    pub temps: f64,        // secondes ecoulees depuis le depart
+    pub bonus_degats: f64, // bonus du commandant au depart (0.2 = +20%)
+    pub sec_par_case: f64, // vitesse fixee au depart (bonus du commandant inclus)
+}
+
+impl Armee {
+    pub fn duree_totale(&self) -> f64 {
+        (self.chemin.len().saturating_sub(1)) as f64 * self.sec_par_case
+    }
+
+    /// Puissance d'attaque = soldats x (1 + bonus degats).
+    pub fn puissance(&self) -> f64 {
+        self.soldats * (1.0 + self.bonus_degats)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ton {
+    Bon,
+    Mauvais,
+    Info,
+}
+
+pub struct Rapport {
+    pub texte: String,
+    pub ton: Ton,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Branche {
+    Degats,
+    Vitesse,
+    Revenus,
+}
+
+/// Le commandant du joueur : il gagne de l'XP en combattant.
+/// Chaque niveau donne 1 point, a placer dans un des 3 bonus (+5% par point).
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Commandant {
+    pub degats: u32,  // en %
+    pub vitesse: u32, // en %
+    pub revenus: u32, // en %
+    pub xp: f64,      // XP dans le niveau en cours
+    pub niveau: u32,  // nombre de points gagnes au total
+    pub points: u32,  // points pas encore places
+}
+
+impl Commandant {
+    pub fn get(&self, b: Branche) -> u32 {
+        match b {
+            Branche::Degats => self.degats,
+            Branche::Vitesse => self.vitesse,
+            Branche::Revenus => self.revenus,
+        }
+    }
+    fn get_mut(&mut self, b: Branche) -> &mut u32 {
+        match b {
+            Branche::Degats => &mut self.degats,
+            Branche::Vitesse => &mut self.vitesse,
+            Branche::Revenus => &mut self.revenus,
+        }
+    }
+}
+
+pub struct Jeu {
+    pub cfg: Config,
+    pub carte: Carte,
+    pub villes: Vec<Ville>,
+    pub armees: Vec<Armee>,
+    pub or: f64,
+    pub or_ia: f64,
+    pub rapports: Vec<Rapport>,
+    pub temps_total: f64,
+    pub seed: u64,
+    pub ticks: u64,
+    pub commandant: Commandant,
+    pub auto_level: bool,
+    pub(crate) ia_chrono: f64,
+    pub(crate) ia_capitale: usize, // index de la capitale bleue (centre de son expansion)
+}
+
+const NOMS: [&str; 40] = [
+    "Aldria", "Brumeval", "Corvane", "Dunmoor", "Estrelle", "Faucombe", "Galdor", "Hautegarde",
+    "Isenbrook", "Jorvik", "Karsten", "Lunemer", "Mirebois", "Norvale", "Orlande", "Pierrelune",
+    "Quarnel", "Rochefer", "Sylvane", "Thalor", "Ulmeraie", "Valombre", "Westmark", "Xandre",
+    "Ysaline", "Zephyrin", "Arvelle", "Boisclair", "Cendral", "Drakmor", "Elmira", "Fendor",
+    "Glaive", "Havrelin", "Ironvale", "Jadis", "Korrin", "Lorvane", "Mordant", "Nivelle",
+];
+
+impl Jeu {
+    pub fn nouveau(cfg: Config) -> Jeu {
+        let (mut alea, seed) = if cfg.carte.seed != 0 {
+            (Alea::new(cfg.carte.seed), cfg.carte.seed)
+        } else {
+            Alea::depuis_horloge()
+        };
+        let avec_ia = cfg.ia.active;
+        let nb_villes = cfg.jeu.villes_neutres + 1 + avec_ia as usize;
+
+        // On regenere tant que l'ile n'est pas assez grande pour placer toutes les villes.
+        let mut essais = 0;
+        loop {
+            essais += 1;
+            let carte = Carte::generer_ile(cfg.carte.largeur, cfg.carte.hauteur, cfg.carte.montagnes_pct, &mut alea);
+            if carte.nb_plaines() < nb_villes * 6 && essais < 50 {
+                continue;
+            }
+            let mut dist_min = cfg.carte.distance_min_villes.max(1);
+            let cases = loop {
+                if let Some(c) = placer_villes(&carte, nb_villes, dist_min, &mut alea) {
+                    break Some(c);
+                }
+                if dist_min <= 1 {
+                    break None;
+                }
+                dist_min -= 1;
+            };
+            let Some(mut cases) = cases else { continue };
+            if !toutes_reliees(&carte, &cases) {
+                continue;
+            }
+            // L'IA bleue demarre dans la ville la plus eloignee du joueur (index 1).
+            if avec_ia {
+                let loin = (1..cases.len()).max_by_key(|&i| cases[0].distance(cases[i])).unwrap();
+                cases.swap(1, loin);
+            }
+
+            let mut noms: Vec<&str> = NOMS.to_vec();
+            alea.melanger(&mut noms);
+            let niv_neutre = cfg.jeu.niveau_neutre.max(1);
+            let mut villes = Vec::with_capacity(nb_villes);
+            for (i, case) in cases.into_iter().enumerate() {
+                let nom = noms.get(i).map(|s| s.to_string()).unwrap_or(format!("Ville {i}"));
+                let ville = if i == 0 {
+                    Ville {
+                        nom: format!("{nom} (capitale)"),
+                        case,
+                        proprio: Proprio::Joueur,
+                        level: cfg.jeu.niveau_ville_depart,
+                        soldats: cfg.jeu.soldats_depart,
+                    }
+                } else if i == 1 && avec_ia {
+                    Ville { nom: format!("{nom} (IA)"), case, proprio: Proprio::Ia, level: 1, soldats: cfg.ia.soldats_depart }
+                } else {
+                    Ville {
+                        nom,
+                        case,
+                        proprio: Proprio::Neutre,
+                        level: niv_neutre,
+                        soldats: cfg.niveau(niv_neutre).soldats_neutre,
+                    }
+                };
+                villes.push(ville);
+            }
+            let or = cfg.jeu.or_depart;
+            let or_ia = if avec_ia { cfg.ia.or_depart } else { 0.0 };
+            return Jeu {
+                cfg,
+                carte,
+                villes,
+                armees: Vec::new(),
+                or,
+                or_ia,
+                rapports: Vec::new(),
+                temps_total: 0.0,
+                seed,
+                ticks: 0,
+                commandant: Commandant::default(),
+                auto_level: false,
+                ia_chrono: 0.0,
+                ia_capitale: 1,
+            };
+        }
+    }
+
+    pub fn dt_tick(&self) -> f64 {
+        1.0 / self.cfg.jeu.ticks_par_seconde as f64
+    }
+
+    /// Une mise a jour de la simulation (appelee 64 fois par seconde).
+    pub fn tick(&mut self) {
+        let dt = self.dt_tick();
+        self.ticks += 1;
+        self.temps_total += dt;
+
+        // Production (bonus revenus du commandant pour le joueur)
+        let bonus_rev = 1.0 + self.commandant.revenus as f64 / 100.0;
+        for v in &mut self.villes {
+            let stats = self.cfg.niveau(v.level);
+            match v.proprio {
+                Proprio::Joueur => {
+                    v.soldats += stats.prod_unite * bonus_rev * dt;
+                    self.or += stats.prod_gold * bonus_rev * dt;
+                }
+                Proprio::Ia => {
+                    v.soldats += stats.prod_unite * dt;
+                    self.or_ia += stats.prod_gold * dt;
+                }
+                Proprio::Neutre if self.cfg.jeu.neutres_produisent => {
+                    v.soldats += stats.prod_unite * dt;
+                }
+                Proprio::Neutre => {}
+            }
+        }
+
+        // Deplacement des armees
+        let mut arrivees = Vec::new();
+        for (i, a) in self.armees.iter_mut().enumerate() {
+            a.temps += dt;
+            if a.temps >= a.duree_totale() {
+                arrivees.push(i);
+            }
+        }
+        for i in arrivees.into_iter().rev() {
+            let a = self.armees.remove(i);
+            self.resoudre_arrivee(a);
+        }
+
+        if self.auto_level {
+            self.ameliorer_tout(Proprio::Joueur);
+        }
+
+        // IA bleue
+        if self.cfg.ia.active {
+            self.ia_chrono += dt;
+            if self.ia_chrono >= self.cfg.ia.reflexion_s {
+                self.ia_chrono -= self.cfg.ia.reflexion_s;
+                self.ia_penser();
+            }
+        }
+    }
+
+    pub(crate) fn resoudre_arrivee(&mut self, a: Armee) {
+        let stats = self.cfg.niveau(self.villes[a.cible].level);
+        let rempart = stats.rempart;
+        let mult = stats.multiplicateur_defense();
+        let xp_soldat = self.cfg.commandant.xp_par_soldat_tue;
+        let xp_conquete = self.cfg.commandant.xp_par_conquete;
+        let def_proprio = self.villes[a.cible].proprio;
+        let v = &mut self.villes[a.cible];
+        let (nom, level) = (v.nom.clone(), v.level);
+
+        if v.proprio == a.proprio {
+            v.soldats += a.soldats;
+            if a.proprio == Proprio::Joueur {
+                self.rapport(format!("Renfort : +{} soldats a {}", a.soldats as i64, nom), Ton::Info);
+            }
+            return;
+        }
+
+        let attaque = a.puissance();
+        let defense = v.soldats * mult;
+        if attaque > defense {
+            // Victoire de l'attaquant (strictement superieur).
+            // Survivants : puissance restante ramenee en soldats.
+            let survivants = (attaque - defense) / (1.0 + a.bonus_degats);
+            let tues_def = v.soldats;
+            v.proprio = a.proprio;
+            v.soldats = survivants;
+            match (a.proprio, def_proprio) {
+                (Proprio::Joueur, _) => {
+                    self.rapport(
+                        format!(
+                            "VICTOIRE a {nom} (niv {level}) : {} att vs {} def (+{rempart}% rempart = {}). Ville prise, {} survivants.",
+                            attaque as i64, tues_def as i64, defense as i64, survivants as i64
+                        ),
+                        Ton::Bon,
+                    );
+                    self.gagner_xp(tues_def * xp_soldat + xp_conquete * level as f64);
+                }
+                (Proprio::Ia, Proprio::Joueur) => {
+                    self.rapport(format!("L'IA BLEUE a pris ta ville {nom} ({} att vs {} def)", attaque as i64, defense as i64), Ton::Mauvais);
+                    self.gagner_xp((a.soldats - survivants) * xp_soldat);
+                }
+                (Proprio::Ia, _) => self.rapport(format!("L'IA bleue a pris {nom} (neutre)"), Ton::Info),
+                _ => {}
+            }
+        } else {
+            // Egalite ou defense plus forte : victoire de la defense
+            let pertes_def = (attaque / mult).min(v.soldats);
+            let def_avant = v.soldats;
+            v.soldats -= pertes_def;
+            match (a.proprio, def_proprio) {
+                (Proprio::Joueur, _) => {
+                    self.rapport(
+                        format!(
+                            "DEFAITE a {nom} (niv {level}) : {} att vs {} def (+{rempart}% rempart = {}). Armee detruite, {} def tues.",
+                            attaque as i64,
+                            def_avant as i64,
+                            defense as i64,
+                            pertes_def as i64
+                        ),
+                        Ton::Mauvais,
+                    );
+                    self.gagner_xp(pertes_def * xp_soldat);
+                }
+                (Proprio::Ia, Proprio::Joueur) => {
+                    self.rapport(format!("{nom} a repousse l'IA bleue ({} att vs {} def)", attaque as i64, defense as i64), Ton::Bon);
+                    self.gagner_xp(a.soldats * xp_soldat);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub(crate) fn rapport(&mut self, texte: String, ton: Ton) {
+        self.rapports.push(Rapport { texte, ton });
+        if self.rapports.len() > 50 {
+            self.rapports.remove(0);
+        }
+    }
+
+    // ------------------------------------------------------------ commandant
+
+    /// XP necessaire pour gagner le prochain point : xp_base x facteur^niveau (exponentiel).
+    pub fn xp_requise(&self) -> f64 {
+        let c = &self.cfg.commandant;
+        c.xp_base * c.xp_facteur.powi(self.commandant.niveau as i32)
+    }
+
+    /// Nombre max de points utiles (3 bonus x bonus_max / pct_par_point).
+    pub fn points_max(&self) -> u32 {
+        let c = &self.cfg.commandant;
+        3 * c.bonus_max / c.pct_par_point.max(1)
+    }
+
+    pub fn gagner_xp(&mut self, xp: f64) {
+        if xp <= 0.0 || self.commandant.niveau >= self.points_max() {
+            return;
+        }
+        self.commandant.xp += xp;
+        while self.commandant.niveau < self.points_max() && self.commandant.xp >= self.xp_requise() {
+            self.commandant.xp -= self.xp_requise();
+            self.commandant.niveau += 1;
+            self.commandant.points += 1;
+            let n = self.commandant.niveau;
+            self.rapport(format!("Commandant niveau {n} : +1 point a placer"), Ton::Bon);
+        }
+        if self.commandant.niveau >= self.points_max() {
+            self.commandant.xp = 0.0;
+        }
+    }
+
+    /// Place 1 point dans un bonus (+5%). Definitif.
+    pub fn depenser_point(&mut self, b: Branche) -> Result<(), String> {
+        let c = self.cfg.commandant.clone();
+        if self.commandant.points == 0 {
+            return Err("Pas de point : gagne de l'XP en combattant".into());
+        }
+        if self.commandant.get(b) + c.pct_par_point > c.bonus_max {
+            return Err(format!("Bonus deja au max ({}%)", c.bonus_max));
+        }
+        *self.commandant.get_mut(b) += c.pct_par_point;
+        self.commandant.points -= 1;
+        Ok(())
+    }
+
+    pub fn bonus_degats(&self) -> f64 {
+        self.commandant.degats as f64 / 100.0
+    }
+
+    /// Secondes par case avec le bonus vitesse : +50% de vitesse -> 3 s / 1.5 = 2 s.
+    pub fn sec_par_case(&self) -> f64 {
+        self.cfg.jeu.secondes_par_case / (1.0 + self.commandant.vitesse as f64 / 100.0)
+    }
+
+    // ------------------------------------------------------------- armees
+
+    /// Le joueur envoie une partie des soldats d'une de ses villes vers une autre ville.
+    pub fn envoyer(&mut self, depart: usize, cible: usize, fraction: f64) -> Result<(), String> {
+        if self.villes[depart].proprio != Proprio::Joueur {
+            return Err("Ce n'est pas ta ville".into());
+        }
+        let n = (self.villes[depart].soldats * fraction).floor();
+        self.lancer(depart, cible, n)
+    }
+
+    /// Lance `n` soldats de `depart` vers `cible` (pour le joueur comme pour l'IA).
+    pub(crate) fn lancer(&mut self, depart: usize, cible: usize, n: f64) -> Result<(), String> {
+        if depart == cible {
+            return Err("Meme ville".into());
+        }
+        let proprio = self.villes[depart].proprio;
+        if proprio == Proprio::Neutre {
+            return Err("Ville neutre".into());
+        }
+        let n = n.floor().min(self.villes[depart].soldats.floor());
+        if n < 1.0 {
+            return Err("Pas assez de soldats".into());
+        }
+        let chemin = self.chemin(depart, cible).ok_or("Aucun chemin libre (ocean, montagnes ou villes)")?;
+        let (bonus_degats, sec_par_case) = match proprio {
+            Proprio::Joueur => (self.bonus_degats(), self.sec_par_case()),
+            _ => (0.0, self.cfg.jeu.secondes_par_case),
+        };
+        self.villes[depart].soldats -= n;
+        self.armees.push(Armee { proprio, soldats: n, depart, cible, chemin, temps: 0.0, bonus_degats, sec_par_case });
+        Ok(())
+    }
+
+    /// Regroupement : toutes les villes du joueur envoient 100% de leurs soldats vers `cible`.
+    /// Renvoie (nombre d'armees envoyees, soldats envoyes).
+    pub fn regrouper(&mut self, cible: usize) -> Result<(usize, f64), String> {
+        if self.villes[cible].proprio != Proprio::Joueur {
+            return Err("Le regroupement se fait sur une de tes villes".into());
+        }
+        let mut n = 0;
+        let mut total = 0.0;
+        for i in 0..self.villes.len() {
+            if i == cible || self.villes[i].proprio != Proprio::Joueur {
+                continue;
+            }
+            let s = self.villes[i].soldats.floor();
+            if self.envoyer(i, cible, 1.0).is_ok() {
+                n += 1;
+                total += s;
+            }
+        }
+        if n == 0 {
+            return Err("Aucune autre ville avec des soldats".into());
+        }
+        Ok((n, total))
+    }
+
+    /// Chemin d'une ville a une autre : contourne l'ocean, les montagnes ET les autres villes
+    /// (une ville occupe tout son hexagone, on ne peut pas la traverser).
+    pub fn chemin(&self, depart: usize, cible: usize) -> Option<Vec<Case>> {
+        let villes: Vec<Case> = self.villes.iter().map(|v| v.case).collect();
+        chemin_entre(&self.carte, &villes, depart, cible)
+    }
+
+    // -------------------------------------------------------- ameliorations
+
+    /// Niveau max d'une ville selon son proprietaire (joueur 15, IA 10).
+    pub fn niveau_max(&self, p: Proprio) -> u32 {
+        let max = self.cfg.niveau_max();
+        match p {
+            Proprio::Joueur => self.cfg.jeu.niveau_max_joueur.min(max),
+            Proprio::Ia => self.cfg.jeu.niveau_max_ia.min(max),
+            Proprio::Neutre => 0,
+        }
+    }
+
+    /// Cout pour passer au niveau suivant (None si niveau max).
+    pub fn cout_amelioration(&self, ville: usize) -> Option<f64> {
+        let v = &self.villes[ville];
+        if v.level >= self.niveau_max(v.proprio) {
+            return None;
+        }
+        Some(self.cfg.niveau(v.level + 1).min_gold_update)
+    }
+
+    /// Ameliore une ville avec l'or de son proprietaire.
+    fn ameliorer_sans_rapport(&mut self, ville: usize) -> Result<f64, String> {
+        let cout = self.cout_amelioration(ville).ok_or("Niveau max atteint")?;
+        let or = match self.villes[ville].proprio {
+            Proprio::Joueur => &mut self.or,
+            Proprio::Ia => &mut self.or_ia,
+            Proprio::Neutre => return Err("Ville neutre".into()),
+        };
+        if *or < cout {
+            return Err(format!("Il faut {} or", cout as i64));
+        }
+        *or -= cout;
+        self.villes[ville].level += 1;
+        Ok(cout)
+    }
+
+    pub fn ameliorer(&mut self, ville: usize) -> Result<(), String> {
+        if self.villes[ville].proprio != Proprio::Joueur {
+            return Err("Ce n'est pas ta ville".into());
+        }
+        let cout = self.ameliorer_sans_rapport(ville)?;
+        let v = &self.villes[ville];
+        let txt = format!("{} passe niveau {} (-{} or)", v.nom, v.level, cout as i64);
+        self.rapport(txt, Ton::Info);
+        Ok(())
+    }
+
+    /// Ameliore toujours la ville la moins chere d'un proprietaire tant que l'or suffit.
+    /// Sert a l'auto level up du joueur et a l'IA.
+    pub(crate) fn ameliorer_tout(&mut self, p: Proprio) -> usize {
+        let mut n = 0;
+        loop {
+            let or = if p == Proprio::Joueur { self.or } else { self.or_ia };
+            let moins_chere = (0..self.villes.len())
+                .filter(|&i| self.villes[i].proprio == p)
+                .filter_map(|i| self.cout_amelioration(i).map(|c| (i, c)))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            match moins_chere {
+                Some((i, c)) if c <= or => {
+                    let _ = self.ameliorer_sans_rapport(i);
+                    n += 1;
+                }
+                _ => return n,
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- infos
+
+    pub fn nb_villes(&self, p: Proprio) -> usize {
+        self.villes.iter().filter(|v| v.proprio == p).count()
+    }
+
+    pub fn nb_villes_joueur(&self) -> usize {
+        self.nb_villes(Proprio::Joueur)
+    }
+
+    pub fn prod_totale(&self) -> (f64, f64) {
+        let b = 1.0 + self.commandant.revenus as f64 / 100.0;
+        let (u, g) = self
+            .villes
+            .iter()
+            .filter(|v| v.proprio == Proprio::Joueur)
+            .map(|v| {
+                let s = self.cfg.niveau(v.level);
+                (s.prod_unite, s.prod_gold)
+            })
+            .fold((0.0, 0.0), |(a, b), (c, d)| (a + c, b + d));
+        (u * b, g * b)
+    }
+
+    pub fn gagne(&self) -> bool {
+        self.villes.iter().all(|v| v.proprio == Proprio::Joueur)
+    }
+
+    pub fn perdu(&self) -> bool {
+        self.nb_villes_joueur() == 0 && !self.armees.iter().any(|a| a.proprio == Proprio::Joueur)
+    }
+}
+
+pub fn chemin_entre(carte: &Carte, villes: &[Case], depart: usize, cible: usize) -> Option<Vec<Case>> {
+    let (a, b) = (villes[depart], villes[cible]);
+    carte.chemin(a, b, |c| c != a && c != b && villes.contains(&c))
+}
+
+/// Vrai si chaque ville peut atteindre toutes les autres sans traverser de ville.
+fn toutes_reliees(carte: &Carte, villes: &[Case]) -> bool {
+    (1..villes.len()).all(|i| chemin_entre(carte, villes, 0, i).is_some())
+        && (1..villes.len()).all(|i| chemin_entre(carte, villes, i, 0).is_some())
+}
+
+/// Place les villes au hasard sur les plaines, en respectant une distance minimale.
+/// La ville 0 (capitale du joueur) est placee en premier.
+fn placer_villes(carte: &Carte, n: usize, dist_min: i32, alea: &mut Alea) -> Option<Vec<Case>> {
+    let mut plaines: Vec<Case> = carte.toutes_les_cases().filter(|c| carte.est_plaine(*c)).collect();
+    for _ in 0..20 {
+        alea.melanger(&mut plaines);
+        let mut choisies: Vec<Case> = Vec::with_capacity(n);
+        for &c in &plaines {
+            if choisies.iter().all(|o| o.distance(c) >= dist_min) {
+                choisies.push(c);
+                if choisies.len() == n {
+                    return Some(choisies);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn jeu_test() -> Jeu {
+        let (mut cfg, _) = Config::charger();
+        cfg.carte.seed = 42;
+        Jeu::nouveau(cfg)
+    }
+
+    fn armee(cible: usize, soldats: f64, bonus: f64) -> Armee {
+        Armee { proprio: Proprio::Joueur, soldats, depart: 0, cible, chemin: vec![], temps: 0.0, bonus_degats: bonus, sec_par_case: 3.0 }
+    }
+
+    #[test]
+    fn generation_ok() {
+        let j = jeu_test();
+        assert_eq!(j.villes.len(), 27);
+        assert_eq!(j.nb_villes(Proprio::Joueur), 1);
+        assert_eq!(j.nb_villes(Proprio::Ia), 1);
+        assert_eq!(j.nb_villes(Proprio::Neutre), 25);
+        assert_eq!(j.or, 2500.0);
+        assert_eq!(j.villes[0].soldats, 2500.0);
+        for v in j.villes.iter().filter(|v| v.proprio == Proprio::Neutre) {
+            assert_eq!(v.level, 1);
+            assert_eq!(v.soldats, 1000.0);
+            assert!(j.carte.est_plaine(v.case));
+        }
+        // l'IA est la ville la plus eloignee du joueur
+        let d = j.villes[0].case.distance(j.villes[1].case);
+        assert!(j.villes.iter().all(|v| j.villes[0].case.distance(v.case) <= d));
+    }
+
+    #[test]
+    fn generation_plusieurs_seeds() {
+        for seed in 1..60 {
+            let (mut cfg, _) = Config::charger();
+            cfg.carte.seed = seed;
+            let j = Jeu::nouveau(cfg);
+            assert_eq!(j.villes.len(), 27);
+            assert!(toutes_reliees(&j.carte, &j.villes.iter().map(|v| v.case).collect::<Vec<_>>()));
+        }
+    }
+
+    #[test]
+    fn chemins_evitent_ocean_montagnes_villes() {
+        let j = jeu_test();
+        let cases: Vec<Case> = j.villes.iter().map(|v| v.case).collect();
+        let montagnes = j.carte.toutes_les_cases().filter(|c| j.carte.terrain(*c) == crate::carte::Terrain::Montagne).count();
+        assert!(montagnes > 0, "il doit y avoir des montagnes");
+        for i in 1..j.villes.len() {
+            let ch = j.chemin(0, i).expect("ile connexe");
+            assert!(ch.iter().all(|c| j.carte.terrain(*c) == crate::carte::Terrain::Plaine));
+            assert!(ch[1..ch.len() - 1].iter().all(|c| !cases.contains(c)));
+            for w in ch.windows(2) {
+                assert_eq!(w[0].distance(w[1]), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn egalite_victoire_defense() {
+        let mut j = jeu_test();
+        j.villes[2].soldats = 100.0; // niveau 1 : +1% -> defense 101
+        j.resoudre_arrivee(armee(2, 101.0, 0.0));
+        assert_eq!(j.villes[2].proprio, Proprio::Neutre);
+        assert!(j.villes[2].soldats.abs() < 1e-9);
+    }
+
+    #[test]
+    fn rempart_bonus_pourcent() {
+        let mut j = jeu_test();
+        j.villes[2].level = 10; // rempart +10%
+        j.villes[2].soldats = 1000.0; // defend comme 1100
+        j.resoudre_arrivee(armee(2, 1100.0, 0.0));
+        assert_eq!(j.villes[2].proprio, Proprio::Neutre, "egalite -> defense");
+        j.villes[2].soldats = 1000.0;
+        j.resoudre_arrivee(armee(2, 1200.0, 0.0));
+        assert_eq!(j.villes[2].proprio, Proprio::Joueur);
+        assert!((j.villes[2].soldats - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn trois_secondes_par_case() {
+        let mut j = jeu_test();
+        j.cfg.ia.active = false;
+        let cible = (2..j.villes.len()).min_by_key(|&i| j.villes[0].case.distance(j.villes[i].case)).unwrap();
+        j.envoyer(0, cible, 0.5).unwrap();
+        let cases = j.armees[0].chemin.len() - 1;
+        let ticks = (cases as f64 * 3.0 * 64.0).ceil() as usize;
+        for _ in 0..ticks - 1 {
+            j.tick();
+        }
+        assert_eq!(j.armees.len(), 1, "pas encore arrivee");
+        j.tick();
+        j.tick();
+        assert!(j.armees.is_empty(), "arrivee apres {cases} cases x 3 s");
+    }
+
+    #[test]
+    fn xp_exponentielle_et_points() {
+        let mut j = jeu_test();
+        assert_eq!(j.xp_requise(), 100.0);
+        assert!(j.depenser_point(Branche::Degats).is_err(), "pas de point au depart");
+        j.gagner_xp(99.0);
+        assert_eq!(j.commandant.points, 0);
+        j.gagner_xp(1.0);
+        assert_eq!((j.commandant.niveau, j.commandant.points), (1, 1));
+        assert_eq!(j.xp_requise(), 150.0); // exponentiel : 100, 150, 225...
+        j.gagner_xp(150.0 + 225.0);
+        assert_eq!(j.commandant.points, 3);
+        j.depenser_point(Branche::Degats).unwrap();
+        j.depenser_point(Branche::Vitesse).unwrap();
+        j.depenser_point(Branche::Revenus).unwrap();
+        assert_eq!((j.commandant.degats, j.commandant.vitesse, j.commandant.revenus), (5, 5, 5));
+        assert_eq!(j.points_max(), 30);
+        // plafond 50% par bonus
+        j.commandant.points = 20;
+        for _ in 0..9 {
+            j.depenser_point(Branche::Degats).unwrap();
+        }
+        assert_eq!(j.commandant.degats, 50);
+        assert!(j.depenser_point(Branche::Degats).is_err());
+    }
+
+    #[test]
+    fn bonus_degats_et_vitesse() {
+        let mut j = jeu_test();
+        j.commandant.vitesse = 20;
+        assert!((j.sec_par_case() - 2.5).abs() < 1e-9); // 3 s / 1.2
+        // degats +30% : 1000 soldats frappent comme 1300 contre 1100
+        j.villes[2].level = 10;
+        j.villes[2].soldats = 1000.0;
+        j.resoudre_arrivee(armee(2, 1000.0, 0.3));
+        assert_eq!(j.villes[2].proprio, Proprio::Joueur);
+        assert!((j.villes[2].soldats - 200.0 / 1.3).abs() < 1e-9);
+        assert!(j.commandant.niveau >= 1, "la conquete donne de l'XP");
+    }
+
+    #[test]
+    fn regroupement() {
+        let mut j = jeu_test();
+        j.villes[2].proprio = Proprio::Joueur;
+        j.villes[2].soldats = 500.0;
+        j.villes[3].proprio = Proprio::Joueur;
+        j.villes[3].soldats = 300.0;
+        let (n, total) = j.regrouper(0).unwrap();
+        assert_eq!((n, total), (2, 800.0));
+        assert!(j.villes[2].soldats < 1.0 && j.villes[3].soldats < 1.0);
+        assert!(j.armees.iter().all(|a| a.cible == 0));
+    }
+
+    #[test]
+    fn amelioration_et_plafonds() {
+        let mut j = jeu_test();
+        j.ameliorer(0).unwrap();
+        assert_eq!(j.villes[0].level, 2);
+        assert_eq!(j.or, 2450.0);
+        j.ameliorer(0).unwrap();
+        assert_eq!(j.or, 2375.0);
+        // joueur : niveau 15 max
+        j.or = 1e6;
+        j.auto_level = true;
+        j.cfg.ia.active = false;
+        j.tick();
+        assert_eq!(j.villes[0].level, 15);
+        assert!(j.cout_amelioration(0).is_none());
+        // IA : niveau 10 max
+        j.or_ia = 1e6;
+        j.ameliorer_tout(Proprio::Ia);
+        assert_eq!(j.villes[1].level, 10);
+    }
+
+    #[test]
+    fn ia_max_3_attaques_et_priorite_capitale() {
+        let mut j = jeu_test();
+        let cap = j.villes[1].case;
+        let mut premiere: Option<usize> = None;
+        for _ in 0..(64 * 600) {
+            j.tick();
+            let n = j.armees.iter().filter(|a| a.proprio == Proprio::Ia).count();
+            assert!(n <= 3, "max 3 attaques bleues en meme temps (vu {n})");
+            if premiere.is_none() {
+                premiere = j.armees.iter().find(|a| a.proprio == Proprio::Ia).map(|a| a.cible);
+            }
+        }
+        // la 1re cible est la ville la plus proche de la capitale bleue
+        let c = premiere.expect("l'IA doit attaquer");
+        let d = cap.distance(j.villes[c].case);
+        assert!((0..j.villes.len()).filter(|&i| i != 1).all(|i| cap.distance(j.villes[i].case) >= d));
+    }
+
+    #[test]
+    fn ia_conquiert_et_ameliore() {
+        let mut j = jeu_test();
+        for _ in 0..(64 * 120) {
+            j.tick();
+        }
+        assert!(j.nb_villes(Proprio::Ia) > 1, "l'IA doit avoir pris des villes");
+        assert!(j.villes.iter().any(|v| v.proprio == Proprio::Ia && v.level > 1), "l'IA doit ameliorer");
+        assert!(j.villes.iter().filter(|v| v.proprio == Proprio::Ia).all(|v| v.level <= 10));
+    }
+
+    /// Simulation sans joueur actif : `cargo test --release -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn stats_ia_dans_le_temps() {
+        let mut j = jeu_test();
+        for minute in 1..=10 {
+            for _ in 0..(64 * 60) {
+                j.tick();
+            }
+            let niv: u32 = j.villes.iter().filter(|v| v.proprio == Proprio::Ia).map(|v| v.level).sum();
+            println!(
+                "{minute:2} min : IA {} villes (niveaux cumules {niv}), joueur {} villes, armees {}",
+                j.nb_villes(Proprio::Ia),
+                j.nb_villes(Proprio::Joueur),
+                j.armees.len()
+            );
+        }
+    }
+}
