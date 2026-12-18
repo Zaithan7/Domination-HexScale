@@ -3,3 +3,6 @@
 
 # Captures de test
 *.png
+
+# Reglages personnels du menu Settings
+/hex_conquest/config/reglages.toml

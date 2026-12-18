@@ -117,6 +117,19 @@ impl NiveauConfig {
     }
 }
 
+/// Dossier `config/` utilise : a cote de l'exe s'il y a un config.toml, sinon le dossier courant.
+pub fn dossier_config() -> std::path::PathBuf {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let d = dir.join("config");
+            if d.join("config.toml").exists() {
+                return d;
+            }
+        }
+    }
+    std::path::PathBuf::from("config")
+}
+
 impl Config {
     /// Cherche `config/config.toml` a cote de l'exe puis dans le dossier courant.
     pub fn charger() -> (Config, String) {

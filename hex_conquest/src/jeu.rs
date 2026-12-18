@@ -1,5 +1,5 @@
 //! Etat du jeu et regles : villes, production, armees, combats, ameliorations,
-//! commandant (XP) et IA bleue (voir `ia.rs`).
+//! commandant (XP) et IA (jusqu'a 4, en chacun pour soi, voir `ia.rs`).
 
 use crate::alea::Alea;
 use crate::carte::{Carte, Case};
@@ -8,8 +8,23 @@ use crate::config::Config;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Proprio {
     Joueur,
-    Ia,
+    Ia(usize), // numero de l'IA : 0 bleue, 1 rouge, 2 violette, 3 rose
     Neutre,
+}
+
+pub const MAX_IA: usize = 4;
+pub const NOMS_IA: [&str; MAX_IA] = ["bleue", "rouge", "violette", "rose"];
+
+impl Proprio {
+    #[allow(dead_code)]
+    pub fn est_ia(self) -> bool {
+        matches!(self, Proprio::Ia(_))
+    }
+}
+
+/// "IA bleue", "IA rouge"...
+pub fn nom_ia(id: usize) -> String {
+    format!("IA {}", NOMS_IA.get(id).unwrap_or(&"?"))
 }
 
 pub struct Ville {
@@ -97,7 +112,9 @@ pub struct Jeu {
     pub villes: Vec<Ville>,
     pub armees: Vec<Armee>,
     pub or: f64,
-    pub or_ia: f64,
+    pub or_ia: Vec<f64>,           // or de chaque IA
+    pub nb_ia: usize,
+    pub ia_eliminees: Vec<bool>,
     pub rapports: Vec<Rapport>,
     pub temps_total: f64,
     pub seed: u64,
@@ -105,7 +122,7 @@ pub struct Jeu {
     pub commandant: Commandant,
     pub auto_level: bool,
     pub(crate) ia_chrono: f64,
-    pub(crate) ia_capitale: usize, // index de la capitale bleue (centre de son expansion)
+    pub(crate) ia_capitales: Vec<usize>, // capitale de chaque IA (centre de son expansion)
 }
 
 const NOMS: [&str; 40] = [
@@ -117,14 +134,15 @@ const NOMS: [&str; 40] = [
 ];
 
 impl Jeu {
-    pub fn nouveau(cfg: Config) -> Jeu {
+    /// Nouvelle partie contre `nb_ia` IA (0 a 4), qui s'attaquent aussi entre elles.
+    pub fn nouveau(cfg: Config, nb_ia: usize) -> Jeu {
         let (mut alea, seed) = if cfg.carte.seed != 0 {
             (Alea::new(cfg.carte.seed), cfg.carte.seed)
         } else {
             Alea::depuis_horloge()
         };
-        let avec_ia = cfg.ia.active;
-        let nb_villes = cfg.jeu.villes_neutres + 1 + avec_ia as usize;
+        let nb_ia = if cfg.ia.active { nb_ia.min(MAX_IA) } else { 0 };
+        let nb_villes = cfg.jeu.villes_neutres + 1 + nb_ia;
 
         // On regenere tant que l'ile n'est pas assez grande pour placer toutes les villes.
         let mut essais = 0;
@@ -148,10 +166,13 @@ impl Jeu {
             if !toutes_reliees(&carte, &cases) {
                 continue;
             }
-            // L'IA bleue demarre dans la ville la plus eloignee du joueur (index 1).
-            if avec_ia {
-                let loin = (1..cases.len()).max_by_key(|&i| cases[0].distance(cases[i])).unwrap();
-                cases.swap(1, loin);
+            // Capitales des IA (index 1..=nb_ia) : chacune le plus loin possible
+            // du joueur et des autres capitales deja choisies.
+            for k in 1..=nb_ia {
+                let loin = (k..cases.len())
+                    .max_by_key(|&i| (0..k).map(|j| cases[j].distance(cases[i])).min().unwrap_or(0))
+                    .unwrap();
+                cases.swap(k, loin);
             }
 
             let mut noms: Vec<&str> = NOMS.to_vec();
@@ -168,8 +189,14 @@ impl Jeu {
                         level: cfg.jeu.niveau_ville_depart,
                         soldats: cfg.jeu.soldats_depart,
                     }
-                } else if i == 1 && avec_ia {
-                    Ville { nom: format!("{nom} (IA)"), case, proprio: Proprio::Ia, level: 1, soldats: cfg.ia.soldats_depart }
+                } else if i <= nb_ia {
+                    Ville {
+                        nom: format!("{nom} ({})", nom_ia(i - 1)),
+                        case,
+                        proprio: Proprio::Ia(i - 1),
+                        level: 1,
+                        soldats: cfg.ia.soldats_depart,
+                    }
                 } else {
                     Ville {
                         nom,
@@ -182,7 +209,7 @@ impl Jeu {
                 villes.push(ville);
             }
             let or = cfg.jeu.or_depart;
-            let or_ia = if avec_ia { cfg.ia.or_depart } else { 0.0 };
+            let or_ia = vec![cfg.ia.or_depart; nb_ia];
             return Jeu {
                 cfg,
                 carte,
@@ -190,6 +217,8 @@ impl Jeu {
                 armees: Vec::new(),
                 or,
                 or_ia,
+                nb_ia,
+                ia_eliminees: vec![false; nb_ia],
                 rapports: Vec::new(),
                 temps_total: 0.0,
                 seed,
@@ -197,7 +226,7 @@ impl Jeu {
                 commandant: Commandant::default(),
                 auto_level: false,
                 ia_chrono: 0.0,
-                ia_capitale: 1,
+                ia_capitales: (1..=nb_ia).collect(),
             };
         }
     }
@@ -221,9 +250,9 @@ impl Jeu {
                     v.soldats += stats.prod_unite * bonus_rev * dt;
                     self.or += stats.prod_gold * bonus_rev * dt;
                 }
-                Proprio::Ia => {
+                Proprio::Ia(id) => {
                     v.soldats += stats.prod_unite * dt;
-                    self.or_ia += stats.prod_gold * dt;
+                    self.or_ia[id] += stats.prod_gold * dt;
                 }
                 Proprio::Neutre if self.cfg.jeu.neutres_produisent => {
                     v.soldats += stats.prod_unite * dt;
@@ -249,8 +278,8 @@ impl Jeu {
             self.ameliorer_tout(Proprio::Joueur);
         }
 
-        // IA bleue
-        if self.cfg.ia.active {
+        // IA
+        if self.nb_ia > 0 {
             self.ia_chrono += dt;
             if self.ia_chrono >= self.cfg.ia.reflexion_s {
                 self.ia_chrono -= self.cfg.ia.reflexion_s;
@@ -297,12 +326,19 @@ impl Jeu {
                     );
                     self.gagner_xp(tues_def * xp_soldat + xp_conquete * level as f64);
                 }
-                (Proprio::Ia, Proprio::Joueur) => {
-                    self.rapport(format!("L'IA BLEUE a pris ta ville {nom} ({} att vs {} def)", attaque as i64, defense as i64), Ton::Mauvais);
+                (Proprio::Ia(k), Proprio::Joueur) => {
+                    let txt = format!("L'{} a pris ta ville {nom} ({} att vs {} def)", nom_ia(k).to_uppercase(), attaque as i64, defense as i64);
+                    self.rapport(txt, Ton::Mauvais);
                     self.gagner_xp((a.soldats - survivants) * xp_soldat);
                 }
-                (Proprio::Ia, _) => self.rapport(format!("L'IA bleue a pris {nom} (neutre)"), Ton::Info),
-                _ => {}
+                (Proprio::Ia(k), Proprio::Ia(m)) => {
+                    self.rapport(format!("L'{} a pris {nom} a l'{}", nom_ia(k), nom_ia(m)), Ton::Info);
+                }
+                (Proprio::Ia(k), _) => self.rapport(format!("L'{} a pris {nom} (neutre)", nom_ia(k)), Ton::Info),
+                (Proprio::Neutre, _) => {}
+            }
+            if let Proprio::Ia(m) = def_proprio {
+                self.verifier_elimination(m);
             }
         } else {
             // Egalite ou defense plus forte : victoire de la defense
@@ -323,12 +359,28 @@ impl Jeu {
                     );
                     self.gagner_xp(pertes_def * xp_soldat);
                 }
-                (Proprio::Ia, Proprio::Joueur) => {
-                    self.rapport(format!("{nom} a repousse l'IA bleue ({} att vs {} def)", attaque as i64, defense as i64), Ton::Bon);
+                (Proprio::Ia(k), Proprio::Joueur) => {
+                    self.rapport(format!("{nom} a repousse l'{} ({} att vs {} def)", nom_ia(k), attaque as i64, defense as i64), Ton::Bon);
                     self.gagner_xp(a.soldats * xp_soldat);
                 }
                 _ => {}
             }
+            // une IA sans ville dont la derniere armee vient de mourir
+            if let Proprio::Ia(k) = a.proprio {
+                self.verifier_elimination(k);
+            }
+        }
+    }
+
+    /// Une IA sans ville ni armee est eliminee.
+    fn verifier_elimination(&mut self, id: usize) {
+        if self.ia_eliminees[id] {
+            return;
+        }
+        let p = Proprio::Ia(id);
+        if self.nb_villes(p) == 0 && !self.armees.iter().any(|a| a.proprio == p) {
+            self.ia_eliminees[id] = true;
+            self.rapport(format!("L'{} est eliminee !", nom_ia(id).to_uppercase()), Ton::Bon);
         }
     }
 
@@ -465,7 +517,7 @@ impl Jeu {
         let max = self.cfg.niveau_max();
         match p {
             Proprio::Joueur => self.cfg.jeu.niveau_max_joueur.min(max),
-            Proprio::Ia => self.cfg.jeu.niveau_max_ia.min(max),
+            Proprio::Ia(_) => self.cfg.jeu.niveau_max_ia.min(max),
             Proprio::Neutre => 0,
         }
     }
@@ -484,7 +536,7 @@ impl Jeu {
         let cout = self.cout_amelioration(ville).ok_or("Niveau max atteint")?;
         let or = match self.villes[ville].proprio {
             Proprio::Joueur => &mut self.or,
-            Proprio::Ia => &mut self.or_ia,
+            Proprio::Ia(id) => &mut self.or_ia[id],
             Proprio::Neutre => return Err("Ville neutre".into()),
         };
         if *or < cout {
@@ -511,7 +563,11 @@ impl Jeu {
     pub(crate) fn ameliorer_tout(&mut self, p: Proprio) -> usize {
         let mut n = 0;
         loop {
-            let or = if p == Proprio::Joueur { self.or } else { self.or_ia };
+            let or = match p {
+                Proprio::Joueur => self.or,
+                Proprio::Ia(id) => self.or_ia[id],
+                Proprio::Neutre => return n,
+            };
             let moins_chere = (0..self.villes.len())
                 .filter(|&i| self.villes[i].proprio == p)
                 .filter_map(|i| self.cout_amelioration(i).map(|c| (i, c)))
@@ -596,8 +652,10 @@ mod tests {
     fn jeu_test() -> Jeu {
         let (mut cfg, _) = Config::charger();
         cfg.carte.seed = 42;
-        Jeu::nouveau(cfg)
+        Jeu::nouveau(cfg, 1)
     }
+
+    const IA0: Proprio = Proprio::Ia(0);
 
     fn armee(cible: usize, soldats: f64, bonus: f64) -> Armee {
         Armee { proprio: Proprio::Joueur, soldats, depart: 0, cible, chemin: vec![], temps: 0.0, bonus_degats: bonus, sec_par_case: 3.0 }
@@ -608,7 +666,7 @@ mod tests {
         let j = jeu_test();
         assert_eq!(j.villes.len(), 27);
         assert_eq!(j.nb_villes(Proprio::Joueur), 1);
-        assert_eq!(j.nb_villes(Proprio::Ia), 1);
+        assert_eq!(j.nb_villes(IA0), 1);
         assert_eq!(j.nb_villes(Proprio::Neutre), 25);
         assert_eq!(j.or, 2500.0);
         assert_eq!(j.villes[0].soldats, 2500.0);
@@ -627,8 +685,8 @@ mod tests {
         for seed in 1..60 {
             let (mut cfg, _) = Config::charger();
             cfg.carte.seed = seed;
-            let j = Jeu::nouveau(cfg);
-            assert_eq!(j.villes.len(), 27);
+            let j = Jeu::nouveau(cfg, (seed % 5) as usize);
+            assert_eq!(j.villes.len(), 26 + (seed % 5) as usize);
             assert!(toutes_reliees(&j.carte, &j.villes.iter().map(|v| v.case).collect::<Vec<_>>()));
         }
     }
@@ -674,7 +732,7 @@ mod tests {
     #[test]
     fn trois_secondes_par_case() {
         let mut j = jeu_test();
-        j.cfg.ia.active = false;
+        j.nb_ia = 0; // pas d IA pendant ce test
         let cible = (2..j.villes.len()).min_by_key(|&i| j.villes[0].case.distance(j.villes[i].case)).unwrap();
         j.envoyer(0, cible, 0.5).unwrap();
         let cases = j.armees[0].chemin.len() - 1;
@@ -752,13 +810,13 @@ mod tests {
         // joueur : niveau 15 max
         j.or = 1e6;
         j.auto_level = true;
-        j.cfg.ia.active = false;
+        j.nb_ia = 0; // pas d IA pendant ce test
         j.tick();
         assert_eq!(j.villes[0].level, 15);
         assert!(j.cout_amelioration(0).is_none());
         // IA : niveau 10 max
-        j.or_ia = 1e6;
-        j.ameliorer_tout(Proprio::Ia);
+        j.or_ia[0] = 1e6;
+        j.ameliorer_tout(IA0);
         assert_eq!(j.villes[1].level, 10);
     }
 
@@ -769,10 +827,10 @@ mod tests {
         let mut premiere: Option<usize> = None;
         for _ in 0..(64 * 600) {
             j.tick();
-            let n = j.armees.iter().filter(|a| a.proprio == Proprio::Ia).count();
+            let n = j.armees.iter().filter(|a| a.proprio == IA0).count();
             assert!(n <= 3, "max 3 attaques bleues en meme temps (vu {n})");
             if premiere.is_none() {
-                premiere = j.armees.iter().find(|a| a.proprio == Proprio::Ia).map(|a| a.cible);
+                premiere = j.armees.iter().find(|a| a.proprio == IA0).map(|a| a.cible);
             }
         }
         // la 1re cible est la ville la plus proche de la capitale bleue
@@ -782,14 +840,40 @@ mod tests {
     }
 
     #[test]
+    fn quatre_ia_en_ffa() {
+        let (mut cfg, _) = Config::charger();
+        cfg.carte.seed = 7;
+        let mut j = Jeu::nouveau(cfg, 4);
+        assert_eq!(j.villes.len(), 30);
+        for id in 0..4 {
+            assert_eq!(j.nb_villes(Proprio::Ia(id)), 1);
+            assert_eq!(j.villes[id + 1].proprio, Proprio::Ia(id));
+        }
+        let mut ia_contre_ia = false;
+        for _ in 0..(64 * 900) {
+            j.tick();
+            for id in 0..4 {
+                let n = j.armees.iter().filter(|a| a.proprio == Proprio::Ia(id)).count();
+                assert!(n <= 3, "max 3 attaques par IA");
+            }
+            ia_contre_ia |= j.armees.iter().any(|a| match (a.proprio, j.villes[a.cible].proprio) {
+                (Proprio::Ia(x), Proprio::Ia(y)) => x != y,
+                _ => false,
+            });
+        }
+        assert!(ia_contre_ia, "les IA doivent s'attaquer entre elles (FFA)");
+        assert!(j.villes.iter().all(|v| !v.proprio.est_ia() || v.level <= 10));
+    }
+
+    #[test]
     fn ia_conquiert_et_ameliore() {
         let mut j = jeu_test();
         for _ in 0..(64 * 120) {
             j.tick();
         }
-        assert!(j.nb_villes(Proprio::Ia) > 1, "l'IA doit avoir pris des villes");
-        assert!(j.villes.iter().any(|v| v.proprio == Proprio::Ia && v.level > 1), "l'IA doit ameliorer");
-        assert!(j.villes.iter().filter(|v| v.proprio == Proprio::Ia).all(|v| v.level <= 10));
+        assert!(j.nb_villes(IA0) > 1, "l'IA doit avoir pris des villes");
+        assert!(j.villes.iter().any(|v| v.proprio == IA0 && v.level > 1), "l'IA doit ameliorer");
+        assert!(j.villes.iter().filter(|v| v.proprio == IA0).all(|v| v.level <= 10));
     }
 
     /// Simulation sans joueur actif : `cargo test --release -- --ignored --nocapture`
@@ -801,10 +885,10 @@ mod tests {
             for _ in 0..(64 * 60) {
                 j.tick();
             }
-            let niv: u32 = j.villes.iter().filter(|v| v.proprio == Proprio::Ia).map(|v| v.level).sum();
+            let niv: u32 = j.villes.iter().filter(|v| v.proprio == IA0).map(|v| v.level).sum();
             println!(
                 "{minute:2} min : IA {} villes (niveaux cumules {niv}), joueur {} villes, armees {}",
-                j.nb_villes(Proprio::Ia),
+                j.nb_villes(IA0),
                 j.nb_villes(Proprio::Joueur),
                 j.armees.len()
             );

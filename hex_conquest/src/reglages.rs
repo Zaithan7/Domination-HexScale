@@ -1,0 +1,88 @@
+//! Reglages choisis dans le menu "Settings", enregistres dans `config/reglages.toml`.
+//! Ils remplacent quelques valeurs de `config.toml` au lancement d'une partie.
+
+use serde::{Deserialize, Serialize};
+
+use crate::config::{dossier_config, Config};
+
+pub const TAILLES: [(&str, i32, i32); 3] = [("Petite", 36, 24), ("Moyenne", 46, 32), ("Grande", 58, 40)];
+pub const VITESSES_IA: [(&str, f64); 3] = [("Lente", 3.0), ("Normale", 1.5), ("Rapide", 0.8)];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Reglages {
+    pub nb_ia: usize,           // dernier choix dans "Jouer" (1 a 4)
+    pub villes_neutres: usize,  // 5 a 40
+    pub montagnes_pct: u32,     // 0 a 30
+    pub taille: usize,          // index dans TAILLES
+    pub vitesse_ia: usize,      // index dans VITESSES_IA
+    pub attaques_max_ia: usize, // 1 a 6
+}
+
+impl Default for Reglages {
+    fn default() -> Self {
+        Reglages { nb_ia: 1, villes_neutres: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 1, attaques_max_ia: 3 }
+    }
+}
+
+impl Reglages {
+    fn chemin() -> std::path::PathBuf {
+        dossier_config().join("reglages.toml")
+    }
+
+    pub fn charger() -> Reglages {
+        std::fs::read_to_string(Self::chemin())
+            .ok()
+            .and_then(|t| toml::from_str::<Reglages>(&t).ok())
+            .unwrap_or_default()
+            .borne()
+    }
+
+    pub fn enregistrer(&self) -> Result<(), String> {
+        let txt = toml::to_string(self).map_err(|e| e.to_string())?;
+        let entete = "# Reglages du menu Settings (ecrit par le jeu)\n";
+        std::fs::write(Self::chemin(), format!("{entete}{txt}")).map_err(|e| e.to_string())
+    }
+
+    /// Garde chaque valeur dans ses limites.
+    pub fn borne(mut self) -> Reglages {
+        self.nb_ia = self.nb_ia.clamp(1, crate::jeu::MAX_IA);
+        self.villes_neutres = self.villes_neutres.clamp(5, 40);
+        self.montagnes_pct = self.montagnes_pct.min(30);
+        self.taille = self.taille.min(TAILLES.len() - 1);
+        self.vitesse_ia = self.vitesse_ia.min(VITESSES_IA.len() - 1);
+        self.attaques_max_ia = self.attaques_max_ia.clamp(1, 6);
+        self
+    }
+
+    pub fn appliquer(&self, cfg: &mut Config) {
+        cfg.jeu.villes_neutres = self.villes_neutres;
+        cfg.carte.montagnes_pct = self.montagnes_pct as f32;
+        let (_, l, h) = TAILLES[self.taille];
+        cfg.carte.largeur = l;
+        cfg.carte.hauteur = h;
+        cfg.ia.reflexion_s = VITESSES_IA[self.vitesse_ia].1;
+        cfg.ia.attaques_max = self.attaques_max_ia;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jeu::Jeu;
+
+    /// Les cas extremes des reglages doivent toujours donner une ile jouable.
+    #[test]
+    fn reglages_extremes_generent_une_ile() {
+        for taille in 0..TAILLES.len() {
+            for (villes, montagnes) in [(5, 0), (40, 30), (40, 0), (5, 30)] {
+                let r = Reglages { nb_ia: 4, villes_neutres: villes, montagnes_pct: montagnes, taille, ..Default::default() };
+                let (mut cfg, _) = Config::charger();
+                cfg.carte.seed = 3;
+                r.appliquer(&mut cfg);
+                let j = Jeu::nouveau(cfg, 4);
+                assert_eq!(j.villes.len(), villes + 5);
+            }
+        }
+    }
+}
