@@ -1,0 +1,5 @@
+# Build Rust
+/hex_conquest/target/
+
+# Captures de test
+*.png
