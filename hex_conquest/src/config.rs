@@ -15,6 +15,8 @@ pub struct Config {
     pub commandant: CommandantConfig,
     #[serde(default)]
     pub archipel: ArchipelConfig,
+    #[serde(default)]
+    pub continent: ContinentConfig,
     pub niveaux: Vec<NiveauConfig>,
 }
 
@@ -52,6 +54,23 @@ pub struct ArchipelConfig {
 impl Default for ArchipelConfig {
     fn default() -> Self {
         ArchipelConfig { largeur: 76, hauteur: 50, iles_total: 25, distance_min_iles: 8, ponts_max: 6, ponts_retires_pct: 30.0 }
+    }
+}
+
+/// Echelle 3 : le continent (apres avoir conquis tout l'archipel).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct ContinentConfig {
+    pub largeur: i32,                  // colonnes d'hexagones de la carte du continent
+    pub hauteur: i32,                  // lignes
+    pub territoires_total: usize,      // nombre TOTAL de territoires (toi + IA + neutres)
+    pub distance_min_territoires: i32, // distance minimale entre deux capitales (en cases)
+    pub montagnes_pct: f32,            // % de montagnes (elles peuvent fermer des frontieres)
+}
+
+impl Default for ContinentConfig {
+    fn default() -> Self {
+        ContinentConfig { largeur: 84, hauteur: 56, territoires_total: 25, distance_min_territoires: 8, montagnes_pct: 10.0 }
     }
 }
 

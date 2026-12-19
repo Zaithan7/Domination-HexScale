@@ -1,0 +1,198 @@
+//! Echelle 3 : le continent.
+//!
+//! Quand tout l'archipel est conquis, on dezoome encore : l'archipel entier devient UN
+//! territoire d'un grand continent, decoupe en territoires (25 par defaut).
+//!
+//! - Chaque territoire = la region autour de sa capitale (la terre la plus proche d'elle).
+//! - Pas de ponts ici : deux territoires sont **voisins** quand ils ont une frontiere commune
+//!   praticable (les montagnes peuvent la fermer). Les armees vont de capitale en capitale
+//!   en restant dans les deux territoires, et ne traversent que TES territoires.
+//! - Le passage d'une echelle a l'autre (rendement garde, meme ratio) est dans `echelle.rs`.
+
+use crate::alea::Alea;
+use crate::carte::{Carte, Case, Terrain};
+use crate::config::ContinentConfig;
+use crate::echelle::{Liaison, Liaisons};
+use crate::jeu::placer_villes;
+
+/// Genere le continent : `n` territoires (le 0 au joueur, les 1..=nb_ia aux IA, le plus loin
+/// possible les uns des autres) et leurs frontieres praticables.
+/// Renvoie None si le tirage ne convient pas (on reessaie avec un autre).
+pub fn generer(cfg: &ContinentConfig, n: usize, nb_ia: usize, alea: &mut Alea) -> Option<(Carte, Vec<Case>, Liaisons)> {
+    let carte = Carte::generer_ile(cfg.largeur.max(30), cfg.hauteur.max(20), cfg.montagnes_pct, alea);
+    if carte.nb_plaines() < n * 20 {
+        return None;
+    }
+
+    // 1. Capitales des territoires, bien espacees.
+    let mut dmin = cfg.distance_min_territoires.max(3);
+    let mut centres = loop {
+        if let Some(c) = placer_villes(&carte, n, dmin, alea) {
+            break c;
+        }
+        if dmin <= 3 {
+            return None;
+        }
+        dmin -= 1;
+    };
+    for k in 1..=nb_ia {
+        let loin = (k..n).max_by_key(|&i| (0..k).map(|j| centres[j].distance(centres[i])).min().unwrap_or(0)).unwrap();
+        centres.swap(k, loin);
+    }
+
+    // 2. Territoires = regions autour de chaque capitale.
+    let regions = carte.regions(&centres);
+    let region = |c: Case| if carte.dans(c) { regions[(c.row * carte.largeur + c.col) as usize] } else { None };
+
+    // 3. Voisins : une plaine d'un territoire touche une plaine de l'autre.
+    let mut paires: Vec<(usize, usize)> = Vec::new();
+    for c in carte.toutes_les_cases() {
+        if carte.terrain(c) != Terrain::Plaine {
+            continue;
+        }
+        let Some(i) = region(c) else { continue };
+        for v in c.voisins() {
+            if carte.terrain(v) != Terrain::Plaine {
+                continue;
+            }
+            if let Some(j) = region(v) {
+                if i != j {
+                    let p = (i.min(j), i.max(j));
+                    if !paires.contains(&p) {
+                        paires.push(p);
+                    }
+                }
+            }
+        }
+    }
+    paires.sort();
+
+    // 4. Trajet entre deux capitales voisines : seulement dans les deux territoires,
+    //    sans passer sur une autre capitale.
+    let mut liens = Vec::new();
+    for (a, b) in paires {
+        let chemin = carte.chemin(centres[a], centres[b], |c| {
+            let r = region(c);
+            (r != Some(a) && r != Some(b)) || centres.contains(&c)
+        });
+        if let Some(cases) = chemin {
+            liens.push(Liaison { a, b, cases });
+        }
+    }
+
+    // Tout le continent doit etre relie.
+    let mut vu = vec![false; n];
+    let mut pile = vec![0];
+    vu[0] = true;
+    while let Some(i) = pile.pop() {
+        for l in &liens {
+            if let Some(v) = l.autre(i) {
+                if !vu[v] {
+                    vu[v] = true;
+                    pile.push(v);
+                }
+            }
+        }
+    }
+    if !vu.iter().all(|x| *x) {
+        return None;
+    }
+    Some((carte, centres, Liaisons { liens }))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::config::Config;
+    use crate::echelle::Echelle;
+    use crate::jeu::{Jeu, Proprio};
+
+    /// Une partie amenee jusqu'au continent (tout est pris a chaque echelle).
+    fn continent(seed: u64, nb_ia: usize) -> Jeu {
+        let (mut cfg, _) = Config::charger();
+        cfg.carte.seed = seed;
+        let mut j = Jeu::nouveau(cfg, nb_ia);
+        for etape in [Echelle::Archipel, Echelle::Continent] {
+            for (i, v) in j.villes.iter_mut().enumerate() {
+                v.proprio = Proprio::Joueur;
+                v.level = 1 + (i as u32 % 6);
+            }
+            assert_eq!(j.passer_echelle_suivante().unwrap(), etape);
+        }
+        j
+    }
+
+    #[test]
+    fn continent_genere_territoires_relies() {
+        for seed in 1..25 {
+            let nb_ia = crate::jeu::CHOIX_IA[(seed % 4) as usize];
+            let j = continent(seed, nb_ia);
+            assert_eq!(j.echelle, Echelle::Continent);
+            assert_eq!(j.villes.len(), 25);
+            assert_eq!(j.nb_villes(Proprio::Joueur), 1);
+            let l = j.liaisons.as_ref().unwrap();
+            for (i, v) in j.villes.iter().enumerate() {
+                assert_eq!(j.region_de(v.case), Some(i), "chaque capitale est dans son territoire");
+                assert!(l.nb(i) >= 1, "territoire {i} sans voisin");
+            }
+            for lien in &l.liens {
+                assert_eq!(lien.cases[0], j.villes[lien.a].case);
+                assert_eq!(*lien.cases.last().unwrap(), j.villes[lien.b].case);
+                for c in &lien.cases {
+                    let r = j.region_de(*c);
+                    assert!(r == Some(lien.a) || r == Some(lien.b), "le trajet reste dans les 2 territoires");
+                    assert_eq!(j.carte.terrain(*c), crate::carte::Terrain::Plaine);
+                }
+                assert!(lien.cases.windows(2).all(|w| w[0].distance(w[1]) == 1));
+            }
+        }
+    }
+
+    #[test]
+    fn continent_garde_le_rendement_et_le_ratio() {
+        let (mut cfg, _) = Config::charger();
+        cfg.carte.seed = 4;
+        let mut j = Jeu::nouveau(cfg, 3);
+        for v in j.villes.iter_mut() {
+            v.proprio = Proprio::Joueur;
+        }
+        j.passer_echelle_suivante().unwrap();
+        for (i, v) in j.villes.iter_mut().enumerate() {
+            v.proprio = Proprio::Joueur;
+            v.level = 1 + (i as u32 % 9);
+        }
+        let (u, g) = j.prod_totale();
+        assert!(j.passer_echelle_suivante().is_ok());
+        let (u2, g2) = j.prod_totale();
+        assert!((u - u2).abs() < 1e-6 * u && (g - g2).abs() < 1e-6 * g, "meme production : {u} -> {u2}");
+        let m = j.mult;
+        let neutre = j.villes.iter().find(|v| v.proprio == Proprio::Neutre).unwrap();
+        assert!((neutre.soldats - 1000.0 * m).abs() < 1e-6 * m);
+        assert!((j.villes[1].soldats - 2500.0 * m).abs() < 1e-6 * m);
+        assert!(j.passer_echelle_suivante().is_err(), "le continent est la derniere echelle de la demo");
+    }
+
+    #[test]
+    fn continent_armees_par_tes_territoires() {
+        let mut j = continent(6, 1);
+        let l = j.liaisons.as_ref().unwrap();
+        let voisins: Vec<usize> = l.liens.iter().filter_map(|x| x.autre(0)).collect();
+        assert!(j.chemin(0, voisins[0]).is_some(), "on attaque un voisin");
+        let loin = (1..j.villes.len()).find(|i| !voisins.contains(i)).unwrap();
+        assert!(j.chemin(0, loin).is_none(), "pas a travers les territoires des autres");
+        for v in j.villes.iter_mut().skip(1) {
+            v.proprio = Proprio::Joueur;
+        }
+        j.villes[loin].proprio = Proprio::Neutre;
+        assert!(j.chemin(0, loin).is_some(), "a travers tes territoires : ok");
+    }
+
+    #[test]
+    fn ia_joue_sur_le_continent() {
+        let mut j = continent(8, 5);
+        for _ in 0..(64 * 600) {
+            j.tick();
+        }
+        let prises: usize = (0..5).map(|id| j.nb_villes(Proprio::Ia(id))).sum();
+        assert!(prises > 5, "les IA doivent conquerir des territoires ({prises})");
+    }
+}

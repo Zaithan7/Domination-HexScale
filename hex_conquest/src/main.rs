@@ -6,7 +6,9 @@ mod alea;
 mod archipel;
 mod carte;
 mod config;
+mod continent;
 mod couleurs;
+mod echelle;
 mod ia;
 mod jeu;
 mod reglages;
@@ -14,6 +16,7 @@ mod reglages;
 use carte::{Case, Terrain};
 use config::Config;
 use couleurs::{couleurs_ia, PALETTE};
+use echelle::Echelle;
 use jeu::{nom_couleur_ia, Branche, Jeu, Proprio, Ton, CHOIX_IA};
 use reglages::{Reglages, TAILLES, VITESSES_IA};
 use macroquad::prelude::*;
@@ -177,13 +180,13 @@ impl Etat {
         if is_key_pressed(KeyCode::L) {
             self.jeu.auto_level = !self.jeu.auto_level;
         }
-        // ile gagnee : Entree = dezoom vers l'archipel
-        if is_key_pressed(KeyCode::Enter) && self.jeu.gagne() && !self.jeu.est_archipel() {
+        // tout est conquis : Entree = dezoom vers l'echelle suivante
+        if is_key_pressed(KeyCode::Enter) && self.jeu.gagne() && self.jeu.echelle.suivante().is_some() {
             self.dezoomer();
         }
-        // F1 (test de la demo) : toute l'ile passe a toi, pour essayer le dezoom tout de suite
-        if is_key_pressed(KeyCode::F1) && !self.jeu.est_archipel() {
-            self.prendre_toute_l_ile();
+        // F1 (test de la demo) : toute la carte passe a toi, pour essayer le dezoom tout de suite
+        if is_key_pressed(KeyCode::F1) && !self.jeu.gagne() {
+            self.prendre_tout();
         }
 
         // clavier
@@ -290,10 +293,9 @@ impl Etat {
                 (_, Some(v)) => {
                     if self.jeu.villes[v].proprio == Proprio::Joueur {
                         self.ui.selection = Some(v);
-                    } else if self.jeu.est_archipel() {
-                        self.msg("Selectionne d'abord une de tes iles (ta couleur)");
                     } else {
-                        self.msg("Selectionne d'abord une de tes villes (ta couleur)");
+                        let m = format!("Selectionne d'abord {} (ta couleur)", self.jeu.echelle.un_des_tiens());
+                        self.msg(m);
                     }
                 }
                 (_, None) => self.ui.selection = None,
@@ -301,8 +303,8 @@ impl Etat {
         }
     }
 
-    /// Test : toutes les villes de l'ile passent au joueur (niveaux aleatoires 1-8).
-    fn prendre_toute_l_ile(&mut self) {
+    /// Test : tous les lieux de la carte passent au joueur (niveaux aleatoires 1-8).
+    fn prendre_tout(&mut self) {
         let n = self.jeu.villes.len();
         for (i, v) in self.jeu.villes.iter_mut().enumerate() {
             v.proprio = Proprio::Joueur;
@@ -310,29 +312,43 @@ impl Etat {
         }
         self.jeu.armees.clear();
         self.jeu.ia_eliminees.iter_mut().for_each(|e| *e = true);
-        self.msg(format!("Test : les {n} villes sont a toi. Entree = dezoom"));
+        let lieux = self.jeu.echelle.lieux().to_lowercase();
+        self.msg(format!("Test : les {n} {lieux} sont a toi. Entree = dezoom"));
     }
 
-    /// Passage de l'ile a l'archipel, avec l'animation de dezoom.
+    /// Passage a l'echelle suivante, avec l'animation de dezoom.
     fn dezoomer(&mut self) {
-        if let Err(e) = self.jeu.passer_archipel() {
-            self.msg(e);
-            return;
-        }
+        let suivante = match self.jeu.passer_echelle_suivante() {
+            Ok(e) => e,
+            Err(e) => {
+                self.msg(e);
+                return;
+            }
+        };
         self.ui.selection = Some(0);
         self.ui.apercu = None;
-        // arrivee : tout l'archipel cadre
+        // arrivee : toute la nouvelle carte cadree
         self.cadrer();
         let vers = self.cam;
-        // depart : camera tres zoomee sur ton ile, qui remplit l'ecran comme l'ile d'avant
+        // depart : camera tres zoomee sur ta capitale (sa region remplit l'ecran comme la carte d'avant)
         let t = self.taille();
-        let (x, y) = self.jeu.villes[0].case.centre(t);
+        let capitale = self.jeu.villes[0].case;
+        let (x, y) = capitale.centre(t);
+        let rayon = self
+            .jeu
+            .carte
+            .toutes_les_cases()
+            .filter(|c| self.jeu.region_de(*c) == Some(0))
+            .map(|c| c.distance(capitale))
+            .max()
+            .unwrap_or(3)
+            .clamp(2, 12) as f32;
         let zone = vec2(screen_width() - PANNEAU_L, screen_height() - BARRE_H);
-        let zoom = zone.min_element() * 0.9 / (7.0 * t * 3f32.sqrt());
+        let zoom = zone.min_element() * 0.9 / ((2.0 * rayon + 1.0) * t * 3f32.sqrt());
         let de = Camera2 { zoom, offset: vec2(zone.x / 2.0, BARRE_H + zone.y / 2.0) - vec2(x, y) * zoom };
         self.cam = de;
         self.anim = Some(Anim { debut: get_time(), de, vers });
-        self.msg("Dezoom : bienvenue sur l'archipel !");
+        self.msg(format!("Dezoom : bienvenue sur {} !", suivante.nom()));
     }
 
     /// Fait avancer l'animation de dezoom (zoom interpole en logarithme, adouci).
@@ -484,7 +500,7 @@ impl Etat {
             draw_circle(p.x, p.y, rv - 2.0, col);
             texte_centre(&format!("{}", v.level), p.x, p.y + 5.0, (rv * 1.3).clamp(16.0, 30.0), BLACK);
             texte_centre(&fmt_n(v.soldats), p.x, p.y + rv + 14.0, 17.0, WHITE);
-            if z > 0.8 || self.jeu.est_archipel() || Some(i) == self.ui.survol || Some(i) == self.ui.selection {
+            if z > 0.8 || self.jeu.echelle != Echelle::Ile || Some(i) == self.ui.survol || Some(i) == self.ui.selection {
                 texte_centre(&v.nom, p.x, p.y - rv - 6.0, 15.0, Color::new(1.0, 1.0, 1.0, 0.85));
             }
         }
@@ -552,12 +568,12 @@ impl Etat {
         let soldats: f64 = j.villes.iter().filter(|v| v.proprio == Proprio::Joueur).map(|v| v.soldats).sum();
         let txt = format!(
             "{}   Or {} (+{}/s)   Soldats {} (+{}/s)   {} {}/{}   {}   x{}{}   FPS {}",
-            if j.est_archipel() { "ARCHIPEL" } else { "ILE" },
+            j.echelle.titre(),
             fmt_n(j.or),
             fmt_n(pg),
             fmt_n(soldats),
             fmt_n(pu),
-            if j.est_archipel() { "Iles" } else { "Villes" },
+            j.echelle.lieux(),
             j.nb_villes_joueur(),
             j.villes.len(),
             format_temps(j.temps_total),
@@ -588,10 +604,11 @@ impl Etat {
         };
 
         ligne("DOMINATION HEXSCALE", &mut y, 24.0, C_ACCENT);
-        let echelle = if self.jeu.est_archipel() {
-            format!("Echelle 2 : archipel (x{})", fmt_n(self.jeu.mult))
+        let e = self.jeu.echelle;
+        let echelle = if e == Echelle::Ile {
+            format!("Echelle 1 : {}", e.nom())
         } else {
-            "Echelle 1 : l'ile".to_string()
+            format!("Echelle {} : {} (x{})", e.numero(), e.nom(), fmt_n(self.jeu.mult))
         };
         ligne(&echelle, &mut y, 16.0, LIGHTGRAY);
 
@@ -611,9 +628,13 @@ impl Etat {
             ligne(&format!("Soldats : {}", fmt_n(v.soldats)), &mut y, 18.0, LIGHTGRAY);
             ligne(&format!("Rempart : +{}%  (defense {})", s.rempart, fmt_n(v.soldats * s.multiplicateur_defense())), &mut y, 18.0, LIGHTGRAY);
             let m = self.jeu.mult;
-            ligne(&format!("Production : {} soldats/s, {} or/s", fmt_n(s.prod_unite * m), fmt_n(s.prod_gold * m)), &mut y, 18.0, LIGHTGRAY);
-            if let Some(a) = &self.jeu.archipel {
-                ligne(&format!("Ponts : {} / 6", a.nb_ponts(i)), &mut y, 18.0, LIGHTGRAY);
+            ligne(&format!("Prod/s : {} soldats, {} or", fmt_n(s.prod_unite * m), fmt_n(s.prod_gold * m)), &mut y, 18.0, LIGHTGRAY);
+            if let Some(a) = &self.jeu.liaisons {
+                let txt = match self.jeu.echelle {
+                    Echelle::Archipel => format!("Ponts : {} / 6", a.nb(i)),
+                    _ => format!("Territoires voisins : {}", a.nb(i)),
+                };
+                ligne(&txt, &mut y, 18.0, LIGHTGRAY);
             }
         } else {
             ligne("Aucune ville selectionnee", &mut y, 18.0, LIGHTGRAY);
@@ -724,7 +745,7 @@ impl Etat {
             "Clic : ta ville puis la cible",
             "Clic droit / Echap : deselection",
             "Espace : pause  C : centrer  N : ile",
-            "M : menu   F1 : test (toute l'ile)",
+            "M : menu   F1 : test (tout prendre)",
         ] {
             ligne(l, &mut y, 16.0, LIGHTGRAY);
         }
@@ -760,17 +781,14 @@ impl Etat {
         if self.jeu.gagne() {
             let cx = (screen_width() - PANNEAU_L) / 2.0;
             let cy = screen_height() / 2.0;
-            if self.jeu.est_archipel() {
-                draw_rectangle(cx - 300.0, cy - 60.0, 600.0, 120.0, C_UI);
-                texte_centre("L'ARCHIPEL EST A TOI !", cx, cy - 15.0, 40.0, C_ACCENT);
-                texte_centre("Prochaine echelle : le continent (bientot)", cx, cy + 18.0, 20.0, YELLOW);
-                texte_centre(&format!("Temps : {}  -  N : rejouer   M : menu", format_temps(self.jeu.temps_total)), cx, cy + 45.0, 20.0, WHITE);
-            } else {
-                draw_rectangle(cx - 300.0, cy - 60.0, 600.0, 120.0, C_UI);
-                texte_centre("L'ILE EST A TOI !", cx, cy - 15.0, 40.0, C_ACCENT);
-                texte_centre("ENTREE : dezoomer vers l'archipel", cx, cy + 18.0, 24.0, YELLOW);
-                texte_centre(&format!("Temps : {}  -  N : rejouer   M : menu", format_temps(self.jeu.temps_total)), cx, cy + 45.0, 20.0, WHITE);
+            let e = self.jeu.echelle;
+            draw_rectangle(cx - 300.0, cy - 60.0, 600.0, 120.0, C_UI);
+            texte_centre(e.victoire(), cx, cy - 15.0, 40.0, C_ACCENT);
+            match e.suivante() {
+                Some(s) => texte_centre(&format!("ENTREE : dezoomer vers {}", s.nom()), cx, cy + 18.0, 24.0, YELLOW),
+                None => texte_centre("Prochaine echelle : la planete (bientot)", cx, cy + 18.0, 20.0, YELLOW),
             }
+            texte_centre(&format!("Temps : {}  -  N : rejouer   M : menu", format_temps(self.jeu.temps_total)), cx, cy + 45.0, 20.0, WHITE);
         } else if self.jeu.perdu() {
             let cx = (screen_width() - PANNEAU_L) / 2.0;
             let cy = screen_height() / 2.0;
@@ -1145,12 +1163,16 @@ async fn main() {
                 app.ecran = Ecran::ChoixIa;
             }
             "reglages" => app.ecran = Ecran::Reglages,
-            "archipel" => {
+            "archipel" | "continent" => {
                 let (mut cfg, infos) = Config::charger();
                 app.reglages.appliquer(&mut cfg);
                 let mut etat = Etat::nouveau(cfg, infos, 10, app.reglages.couleur_nation);
-                etat.prendre_toute_l_ile();
+                etat.prendre_tout();
                 etat.dezoomer();
+                if ecran == "continent" {
+                    etat.prendre_tout();
+                    etat.dezoomer();
+                }
                 app.partie = Some(etat);
                 app.ecran = Ecran::Jeu;
             }
@@ -1177,7 +1199,7 @@ async fn main() {
                 app.frame();
             }
             let fin = match ecran.as_str() {
-                "jeu" | "archipel" => 700,
+                "jeu" | "archipel" | "continent" => 700,
                 _ => 5,
             };
             if frame == fin {

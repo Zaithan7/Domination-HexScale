@@ -49,6 +49,16 @@ distance_min_iles = 8    # distance minimale entre deux iles (en cases)
 ponts_max         = 6    # ponts max par ile (un par cote de l'hexagone)
 ponts_retires_pct = 30   # % de ponts retires au hasard pour creer des passages obliges
 
+[continent]
+# Echelle 3 : quand tout l'archipel est a toi, on dezoome sur un continent.
+# Ton archipel devient UN territoire, avec le meme rendement. Meme ratio qu'au debut.
+# Deux territoires sont voisins s'ils ont une frontiere commune praticable (pas de montagne).
+largeur                  = 84
+hauteur                  = 56
+territoires_total        = 25   # nombre TOTAL de territoires (toi + IA + neutres)
+distance_min_territoires = 8    # distance minimale entre deux capitales (en cases)
+montagnes_pct            = 10   # les montagnes peuvent fermer des frontieres
+
 [commandant]
 # Barre d'XP exponentielle : le 1er point coute xp_base, chaque suivant x xp_facteur
 #   (100, 150, 225, 338, ...). 1 point = +5% dans un des 3 bonus :

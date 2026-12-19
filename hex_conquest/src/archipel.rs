@@ -6,109 +6,12 @@
 //! - Chaque ile se joue comme une ville (niveau, soldats, production, rempart).
 //! - Les armees ne passent QUE par les ponts, et seulement a travers TES iles :
 //!   pour attaquer une ile il faut un pont depuis une ile a toi.
-//! - Le rendement est garde : ton ile de depart produit autant que toutes tes villes reunies.
-//!   Pour garder la sensation de recommencer, TOUT est multiplie par ce meme facteur
-//!   (soldats neutres, depart des IA, or, couts d'amelioration) : meme ratio qu'au debut de l'ile.
-
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+//! - Le passage d'une echelle a l'autre (rendement garde, meme ratio) est dans `echelle.rs`.
 
 use crate::alea::Alea;
 use crate::carte::{Carte, Case, Terrain};
 use crate::config::ArchipelConfig;
-use crate::jeu::{Jeu, Proprio, Ton, Ville, NOMS};
-
-/// Un pont entre deux iles (index dans `Jeu::villes`).
-pub struct Pont {
-    pub a: usize,
-    pub b: usize,
-    /// Cases de la capitale de `a` a celle de `b` (incluses) : le trajet des armees.
-    pub cases: Vec<Case>,
-}
-
-impl Pont {
-    pub fn longueur(&self) -> usize {
-        self.cases.len().saturating_sub(1)
-    }
-
-    pub fn autre(&self, ile: usize) -> Option<usize> {
-        if self.a == ile {
-            Some(self.b)
-        } else if self.b == ile {
-            Some(self.a)
-        } else {
-            None
-        }
-    }
-}
-
-pub struct Archipel {
-    pub ponts: Vec<Pont>,
-}
-
-impl Archipel {
-    pub fn nb_ponts(&self, ile: usize) -> usize {
-        self.ponts.iter().filter(|p| p.autre(ile).is_some()).count()
-    }
-
-    /// Chemin d'une ile a une autre, par les ponts uniquement.
-    /// Les iles traversees en route doivent appartenir au meme proprietaire que l'ile de depart.
-    pub fn chemin(&self, villes: &[Ville], depart: usize, cible: usize) -> Option<Vec<Case>> {
-        if depart == cible {
-            return None;
-        }
-        let moi = villes[depart].proprio;
-        let n = villes.len();
-        let mut cout = vec![usize::MAX; n];
-        let mut parent: Vec<Option<(usize, usize)>> = vec![None; n]; // (ile precedente, pont)
-        let mut tas = BinaryHeap::new();
-        cout[depart] = 0;
-        tas.push(Reverse((0usize, depart)));
-        while let Some(Reverse((g, ile))) = tas.pop() {
-            if ile == cible {
-                break;
-            }
-            if g > cout[ile] {
-                continue;
-            }
-            // on ne traverse que ses propres iles
-            if ile != depart && villes[ile].proprio != moi {
-                continue;
-            }
-            for (k, p) in self.ponts.iter().enumerate() {
-                let Some(v) = p.autre(ile) else { continue };
-                let ng = g + p.longueur();
-                if ng < cout[v] {
-                    cout[v] = ng;
-                    parent[v] = Some((ile, k));
-                    tas.push(Reverse((ng, v)));
-                }
-            }
-        }
-        if cout[cible] == usize::MAX {
-            return None;
-        }
-        // reconstruction : liste des ponts, puis cases bout a bout
-        let mut etapes = Vec::new();
-        let mut cur = cible;
-        while let Some((prec, k)) = parent[cur] {
-            etapes.push((prec, k));
-            cur = prec;
-        }
-        etapes.reverse();
-        let mut res: Vec<Case> = Vec::new();
-        for (prec, k) in etapes {
-            let p = &self.ponts[k];
-            let mut cases = p.cases.clone();
-            if p.a != prec {
-                cases.reverse();
-            }
-            let debut = if res.is_empty() { 0 } else { 1 };
-            res.extend_from_slice(&cases[debut..]);
-        }
-        Some(res)
-    }
-}
+use crate::echelle::{Liaison, Liaisons};
 
 /// Distance monde entre deux cases voisines (taille 1).
 const CASE: f32 = 1.732_050_8;
@@ -164,7 +67,7 @@ fn connexe(n: usize, aretes: &[(usize, usize)]) -> bool {
 /// Genere la carte de l'archipel : `nb_iles` iles (la 0 au joueur, les 1..=nb_ia aux IA,
 /// le plus loin possible), reliees par des ponts qui ne se croisent pas.
 /// Renvoie None si la generation echoue (on reessaie avec un autre tirage).
-pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, alea: &mut Alea) -> Option<(Carte, Vec<Case>, Archipel)> {
+pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, alea: &mut Alea) -> Option<(Carte, Vec<Case>, Liaisons)> {
     let (l, h) = (cfg.largeur.max(20), cfg.hauteur.max(16));
     let dmin = cfg.distance_min_iles.max(7);
     let marge = 4;
@@ -277,7 +180,7 @@ pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, alea: &mut Al
         }
     }
 
-    let ponts: Vec<Pont> = aretes.into_iter().map(|(a, b)| Pont { a, b, cases: centres[a].ligne(centres[b]) }).collect();
+    let ponts: Vec<Liaison> = aretes.into_iter().map(|(a, b)| Liaison { a, b, cases: centres[a].ligne(centres[b]) }).collect();
     // Les ponts sont des hexagones de terre (verts) poses sur l'ocean, hors des iles.
     for p in &ponts {
         for c in &p.cases {
@@ -288,91 +191,15 @@ pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, alea: &mut Al
         }
     }
     let carte = Carte { largeur: l, hauteur: h, cases };
-    Some((carte, centres, Archipel { ponts }))
-}
-
-impl Jeu {
-    pub fn est_archipel(&self) -> bool {
-        self.archipel.is_some()
-    }
-
-    /// Dezoom : de l'ile conquise a l'archipel.
-    /// Le rendement (or et soldats par seconde) de toutes tes villes est garde dans ton ile,
-    /// et tout le reste est multiplie par le meme facteur (meme ratio qu'au debut).
-    pub fn passer_archipel(&mut self) -> Result<(), String> {
-        if self.est_archipel() {
-            return Err("Tu es deja sur l'archipel".into());
-        }
-        if !self.gagne() {
-            return Err("Conquiers d'abord toute l'ile".into());
-        }
-        let nb_villes = self.nb_villes_joueur();
-        // total des troupes du joueur a la fin de l'ile (villes + armees en route)
-        let troupes_fin: f64 = self.villes.iter().filter(|v| v.proprio == Proprio::Joueur).map(|v| v.soldats).sum::<f64>()
-            + self.armees.iter().filter(|a| a.proprio == Proprio::Joueur).map(|a| a.soldats).sum::<f64>();
-        let prod_base: f64 = self
-            .villes
-            .iter()
-            .filter(|v| v.proprio == Proprio::Joueur)
-            .map(|v| self.cfg.niveau(v.level).prod_unite)
-            .sum();
-        let depart = self.cfg.jeu.niveau_ville_depart;
-        let mult = (prod_base * self.mult / self.cfg.niveau(depart).prod_unite.max(1e-9)).max(1.0);
-
-        let mut alea = Alea::new(self.seed ^ 0xA5A5_5A5A_1234_5678);
-        let nb_ia = self.nb_ia;
-        let nb_iles = self.cfg.archipel.iles_total.max(nb_ia + 2);
-        let mut tirage = None;
-        for _ in 0..200 {
-            tirage = generer(&self.cfg.archipel, nb_iles, nb_ia, &mut alea);
-            if tirage.is_some() {
-                break;
-            }
-        }
-        let (carte, centres, archipel) = tirage.ok_or("Impossible de generer l'archipel (trop d'iles pour la carte ?)")?;
-
-        let mut noms: Vec<&str> = NOMS.to_vec();
-        alea.melanger(&mut noms);
-        let niv_neutre = self.cfg.jeu.niveau_neutre.max(1);
-        let villes: Vec<Ville> = centres
-            .into_iter()
-            .enumerate()
-            .map(|(i, case)| {
-                let nom = noms.get(i).map(|s| s.to_string()).unwrap_or(format!("{i}"));
-                if i == 0 {
-                    Ville { nom: format!("Ile {nom} (capitale)"), case, proprio: Proprio::Joueur, level: depart, soldats: self.cfg.jeu.soldats_depart * mult }
-                } else if i <= nb_ia {
-                    Ville { nom: format!("Ile {nom} ({})", self.nom_ia(i - 1)), case, proprio: Proprio::Ia(i - 1), level: 1, soldats: self.cfg.ia.soldats_depart * mult }
-                } else {
-                    Ville { nom: format!("Ile {nom}"), case, proprio: Proprio::Neutre, level: niv_neutre, soldats: self.cfg.niveau(niv_neutre).soldats_neutre * mult }
-                }
-            })
-            .collect();
-
-        self.regions = carte.regions(&villes.iter().map(|v: &Ville| v.case).collect::<Vec<_>>());
-        self.carte = carte;
-        self.villes = villes;
-        self.archipel = Some(archipel);
-        self.mult = mult;
-        self.attaque_min_ia = troupes_fin.floor().max(1.0);
-        self.armees.clear();
-        self.or = self.cfg.jeu.or_depart * mult;
-        self.or_ia = vec![self.cfg.ia.or_depart * mult; nb_ia];
-        self.ia_eliminees = vec![false; nb_ia];
-        self.ia_capitales = (1..=nb_ia).collect();
-        self.ia_chrono = 0.0;
-        self.rapport(
-            format!("DEZOOM : l'archipel ! Ton ile produit autant que tes {nb_villes} villes (echelle x{})", mult.round()),
-            Ton::Bon,
-        );
-        Ok(())
-    }
+    Some((carte, centres, Liaisons { liens: ponts }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::Config;
+    use crate::echelle::Echelle;
+    use crate::jeu::{Jeu, Proprio};
 
     /// Une ile entierement conquise, prete pour le dezoom.
     fn ile_gagnee(seed: u64, nb_ia: usize) -> Jeu {
@@ -391,20 +218,20 @@ mod tests {
         for seed in 1..40 {
             let nb_ia = crate::jeu::CHOIX_IA[(seed % 4) as usize];
             let mut j = ile_gagnee(seed, nb_ia);
-            j.passer_archipel().unwrap();
-            let a = j.archipel.as_ref().unwrap();
+            assert_eq!(j.passer_echelle_suivante().unwrap(), Echelle::Archipel);
+            let a = j.liaisons.as_ref().unwrap();
             assert_eq!(j.villes.len(), 25);
             assert_eq!(j.nb_villes(Proprio::Joueur), 1);
             for id in 0..nb_ia {
                 assert_eq!(j.villes[id + 1].proprio, Proprio::Ia(id));
             }
-            let aretes: Vec<(usize, usize)> = a.ponts.iter().map(|p| (p.a, p.b)).collect();
+            let aretes: Vec<(usize, usize)> = a.liens.iter().map(|p| (p.a, p.b)).collect();
             assert!(connexe(j.villes.len(), &aretes), "tout l'archipel doit etre relie");
             for i in 0..j.villes.len() {
-                let n = a.nb_ponts(i);
+                let n = a.nb(i);
                 assert!((1..=6).contains(&n), "ile {i} : {n} ponts (1 a 6)");
             }
-            for p in &a.ponts {
+            for p in &a.liens {
                 assert_eq!(p.cases[0], j.villes[p.a].case);
                 assert_eq!(*p.cases.last().unwrap(), j.villes[p.b].case);
                 assert!(p.cases.windows(2).all(|w| w[0].distance(w[1]) == 1), "pont continu");
@@ -418,7 +245,7 @@ mod tests {
         let (u_avant, g_avant) = j.prod_totale();
         let troupes: f64 = j.villes.iter().map(|v| v.soldats).sum();
         assert_eq!(j.attaque_min_ia, 1000.0, "sur l'ile : 1000 minimum");
-        j.passer_archipel().unwrap();
+        assert_eq!(j.passer_echelle_suivante().unwrap(), Echelle::Archipel);
         assert_eq!(j.attaque_min_ia, troupes.floor(), "sur l'archipel : total des troupes a la fin de l'ile");
         let (u_apres, g_apres) = j.prod_totale();
         assert!((u_avant - u_apres).abs() < 1e-6, "meme production de soldats ({u_avant} -> {u_apres})");
@@ -437,13 +264,13 @@ mod tests {
     #[test]
     fn armees_seulement_par_les_ponts_et_tes_iles() {
         let mut j = ile_gagnee(9, 1);
-        j.passer_archipel().unwrap();
-        let a = j.archipel.as_ref().unwrap();
-        let voisins: Vec<usize> = a.ponts.iter().filter_map(|p| p.autre(0)).collect();
+        assert_eq!(j.passer_echelle_suivante().unwrap(), Echelle::Archipel);
+        let a = j.liaisons.as_ref().unwrap();
+        let voisins: Vec<usize> = a.liens.iter().filter_map(|p| p.autre(0)).collect();
         // une ile voisine : chemin = le pont
         let v = voisins[0];
         let ch = j.chemin(0, v).expect("pont direct");
-        assert_eq!(ch.len(), a.ponts.iter().find(|p| p.autre(0) == Some(v)).unwrap().cases.len());
+        assert_eq!(ch.len(), a.liens.iter().find(|p| p.autre(0) == Some(v)).unwrap().cases.len());
         // une ile sans pont direct : impossible tant qu'on ne possede pas d'ile intermediaire
         let loin = (1..j.villes.len()).find(|i| !voisins.contains(i)).expect("une ile non voisine");
         assert!(j.chemin(0, loin).is_none(), "on ne traverse pas les iles des autres");
@@ -462,7 +289,7 @@ mod tests {
     #[test]
     fn ia_joue_sur_l_archipel() {
         let mut j = ile_gagnee(11, 5);
-        j.passer_archipel().unwrap();
+        assert_eq!(j.passer_echelle_suivante().unwrap(), Echelle::Archipel);
         let min = j.attaque_min_ia;
         for _ in 0..(64 * 600) {
             j.tick();

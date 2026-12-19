@@ -2,7 +2,7 @@
 //! commandant (XP) et IA (jusqu'a 4, en chacun pour soi, voir `ia.rs`).
 
 use crate::alea::Alea;
-use crate::archipel::Archipel;
+use crate::echelle::{Echelle, Liaisons};
 use crate::carte::{Carte, Case};
 use crate::config::Config;
 use crate::couleurs::{couleurs_ia, PALETTE};
@@ -135,8 +135,10 @@ pub struct Jeu {
     /// Taille minimale d'une attaque d'IA : `ia.attaque_min` sur l'ile,
     /// puis le total des troupes du joueur a la fin de l'ile sur l'archipel.
     pub attaque_min_ia: f64,
-    /// Some(..) quand on a dezoome sur l'archipel (les armees passent par les ponts).
-    pub archipel: Option<Archipel>,
+    /// Echelle en cours : l'ile, l'archipel ou le continent.
+    pub echelle: Echelle,
+    /// A partir de l'archipel : les liaisons (ponts, frontieres) par ou passent les armees.
+    pub liaisons: Option<Liaisons>,
     /// Region de chaque case (index de la ville la plus proche par la terre), voir `Carte::regions`.
     pub regions: Vec<Option<usize>>,
     /// Couleur de nation du joueur (index dans `couleurs::PALETTE`).
@@ -261,7 +263,8 @@ impl Jeu {
                 ia_capitales: (1..=nb_ia).collect(),
                 attaque_min_ia,
                 mult: 1.0,
-                archipel: None,
+                echelle: Echelle::Ile,
+                liaisons: None,
                 regions,
                 couleur_joueur: couleur,
                 couleurs_ia: couleurs,
@@ -542,10 +545,10 @@ impl Jeu {
         if n < 1.0 {
             return Err("Pas assez de soldats".into());
         }
-        let erreur = if self.est_archipel() {
-            "Pas de pont : il faut un pont depuis une de tes iles"
-        } else {
-            "Aucun chemin libre (ocean, montagnes ou villes)"
+        let erreur = match self.echelle {
+            Echelle::Ile => "Aucun chemin libre (ocean, montagnes ou villes)",
+            Echelle::Archipel => "Pas de pont : il faut un pont depuis une de tes iles",
+            Echelle::Continent => "Pas de frontiere commune : il faut passer par tes territoires",
         };
         let chemin = self.chemin(depart, cible).ok_or(erreur)?;
         let (bonus_degats, sec_par_case) = match proprio {
@@ -584,7 +587,7 @@ impl Jeu {
     /// Chemin d'une ville a une autre : contourne l'ocean, les montagnes ET les autres villes
     /// (une ville occupe tout son hexagone, on ne peut pas la traverser).
     pub fn chemin(&self, depart: usize, cible: usize) -> Option<Vec<Case>> {
-        if let Some(a) = &self.archipel {
+        if let Some(a) = &self.liaisons {
             return a.chemin(&self.villes, depart, cible);
         }
         let villes: Vec<Case> = self.villes.iter().map(|v| v.case).collect();
@@ -709,7 +712,7 @@ fn toutes_reliees(carte: &Carte, villes: &[Case]) -> bool {
 
 /// Place les villes au hasard sur les plaines, en respectant une distance minimale.
 /// La ville 0 (capitale du joueur) est placee en premier.
-fn placer_villes(carte: &Carte, n: usize, dist_min: i32, alea: &mut Alea) -> Option<Vec<Case>> {
+pub(crate) fn placer_villes(carte: &Carte, n: usize, dist_min: i32, alea: &mut Alea) -> Option<Vec<Case>> {
     let mut plaines: Vec<Case> = carte.toutes_les_cases().filter(|c| carte.est_plaine(*c)).collect();
     for _ in 0..20 {
         alea.melanger(&mut plaines);
