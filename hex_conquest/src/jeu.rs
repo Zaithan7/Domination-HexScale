@@ -151,7 +151,8 @@ impl Jeu {
             Alea::depuis_horloge()
         };
         let nb_ia = if cfg.ia.active { nb_ia.min(MAX_IA) } else { 0 };
-        let nb_villes = cfg.jeu.villes_neutres + 1 + nb_ia;
+        // villes_total au total : toi + les IA + le reste en neutres (au moins 1 neutre)
+        let nb_villes = cfg.jeu.villes_total.max(nb_ia + 2);
 
         // On regenere tant que l'ile n'est pas assez grande pour placer toutes les villes.
         let mut essais = 0;
@@ -687,10 +688,10 @@ mod tests {
     #[test]
     fn generation_ok() {
         let j = jeu_test();
-        assert_eq!(j.villes.len(), 27);
+        assert_eq!(j.villes.len(), 25);
         assert_eq!(j.nb_villes(Proprio::Joueur), 1);
         assert_eq!(j.nb_villes(IA0), 1);
-        assert_eq!(j.nb_villes(Proprio::Neutre), 25);
+        assert_eq!(j.nb_villes(Proprio::Neutre), 23);
         assert_eq!(j.or, 2500.0);
         assert_eq!(j.villes[0].soldats, 2500.0);
         for v in j.villes.iter().filter(|v| v.proprio == Proprio::Neutre) {
@@ -709,7 +710,7 @@ mod tests {
             let (mut cfg, _) = Config::charger();
             cfg.carte.seed = seed;
             let j = Jeu::nouveau(cfg, (seed % 5) as usize);
-            assert_eq!(j.villes.len(), 26 + (seed % 5) as usize);
+            assert_eq!(j.villes.len(), 25);
             assert!(toutes_reliees(&j.carte, &j.villes.iter().map(|v| v.case).collect::<Vec<_>>()));
         }
     }
@@ -867,7 +868,7 @@ mod tests {
         let (mut cfg, _) = Config::charger();
         cfg.carte.seed = 7;
         let mut j = Jeu::nouveau(cfg, 4);
-        assert_eq!(j.villes.len(), 30);
+        assert_eq!(j.villes.len(), 25);
         for id in 0..4 {
             assert_eq!(j.nb_villes(Proprio::Ia(id)), 1);
             assert_eq!(j.villes[id + 1].proprio, Proprio::Ia(id));

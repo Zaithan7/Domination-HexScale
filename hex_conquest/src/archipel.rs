@@ -321,7 +321,7 @@ impl Jeu {
 
         let mut alea = Alea::new(self.seed ^ 0xA5A5_5A5A_1234_5678);
         let nb_ia = self.nb_ia;
-        let nb_iles = 1 + nb_ia + self.cfg.archipel.iles_neutres.max(1);
+        let nb_iles = self.cfg.archipel.iles_total.max(nb_ia + 2);
         let mut tirage = None;
         for _ in 0..200 {
             tirage = generer(&self.cfg.archipel, nb_iles, nb_ia, &mut alea);
@@ -392,7 +392,7 @@ mod tests {
             let mut j = ile_gagnee(seed, nb_ia);
             j.passer_archipel().unwrap();
             let a = j.archipel.as_ref().unwrap();
-            assert_eq!(j.villes.len(), 1 + nb_ia + 12);
+            assert_eq!(j.villes.len(), 25);
             assert_eq!(j.nb_villes(Proprio::Joueur), 1);
             for id in 0..nb_ia {
                 assert_eq!(j.villes[id + 1].proprio, Proprio::Ia(id));

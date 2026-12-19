@@ -8,7 +8,7 @@ ticks_par_seconde   = 64      # frequence de mise a jour de la simulation (64 fp
 or_depart           = 2500    # or du joueur au depart
 soldats_depart      = 2500    # soldats dans la ville de depart (niveau 1)
 niveau_ville_depart = 1
-villes_neutres      = 25      # nombre de villes neutres sur l'ile
+villes_total        = 25      # nombre TOTAL de villes sur l'ile (toi + IA + neutres)
 niveau_neutre       = 1       # niveau de toutes les villes neutres
 niveau_max_joueur   = 15      # niveau max des villes du joueur
 niveau_max_ia       = 10      # niveau max des villes de l'IA bleue
@@ -41,10 +41,10 @@ attaques_max   = 3      # max 3 armees bleues en route en meme temps
 # Echelle 2 : quand toute l'ile est a toi, on dezoome sur un archipel.
 # Ton ile devient UNE ile, avec le meme rendement (or et soldats) que toutes tes villes.
 # Tout le reste (soldats neutres, IA, couts) est multiplie pareil : meme ratio qu'au debut.
-largeur           = 60
-hauteur           = 40
-iles_neutres      = 12   # iles jaunes a conquerir
-distance_min_iles = 9    # distance minimale entre deux iles (en cases)
+largeur           = 76
+hauteur           = 50
+iles_total        = 25   # nombre TOTAL d'iles (toi + IA + neutres)
+distance_min_iles = 8    # distance minimale entre deux iles (en cases)
 ponts_max         = 6    # ponts max par ile (un par cote de l'hexagone)
 ponts_retires_pct = 30   # % de ponts retires au hasard pour creer des passages obliges
 

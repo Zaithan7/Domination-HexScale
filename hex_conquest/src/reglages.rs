@@ -12,7 +12,8 @@ pub const VITESSES_IA: [(&str, f64); 3] = [("Lente", 3.0), ("Normale", 1.5), ("R
 #[serde(default)]
 pub struct Reglages {
     pub nb_ia: usize,           // dernier choix dans "Jouer" (1 a 4)
-    pub villes_neutres: usize,  // 5 a 40
+    #[serde(alias = "villes_neutres")]
+    pub villes_total: usize,    // villes sur l'ile au total : 15 a 40
     pub montagnes_pct: u32,     // 0 a 30
     pub taille: usize,          // index dans TAILLES
     pub vitesse_ia: usize,      // index dans VITESSES_IA
@@ -21,7 +22,7 @@ pub struct Reglages {
 
 impl Default for Reglages {
     fn default() -> Self {
-        Reglages { nb_ia: 1, villes_neutres: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 1, attaques_max_ia: 3 }
+        Reglages { nb_ia: 1, villes_total: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 1, attaques_max_ia: 3 }
     }
 }
 
@@ -47,7 +48,7 @@ impl Reglages {
     /// Garde chaque valeur dans ses limites.
     pub fn borne(mut self) -> Reglages {
         self.nb_ia = self.nb_ia.clamp(1, crate::jeu::MAX_IA);
-        self.villes_neutres = self.villes_neutres.clamp(5, 40);
+        self.villes_total = self.villes_total.clamp(15, 40);
         self.montagnes_pct = self.montagnes_pct.min(30);
         self.taille = self.taille.min(TAILLES.len() - 1);
         self.vitesse_ia = self.vitesse_ia.min(VITESSES_IA.len() - 1);
@@ -56,7 +57,7 @@ impl Reglages {
     }
 
     pub fn appliquer(&self, cfg: &mut Config) {
-        cfg.jeu.villes_neutres = self.villes_neutres;
+        cfg.jeu.villes_total = self.villes_total;
         cfg.carte.montagnes_pct = self.montagnes_pct as f32;
         let (_, l, h) = TAILLES[self.taille];
         cfg.carte.largeur = l;
@@ -75,13 +76,13 @@ mod tests {
     #[test]
     fn reglages_extremes_generent_une_ile() {
         for taille in 0..TAILLES.len() {
-            for (villes, montagnes) in [(5, 0), (40, 30), (40, 0), (5, 30)] {
-                let r = Reglages { nb_ia: 4, villes_neutres: villes, montagnes_pct: montagnes, taille, ..Default::default() };
+            for (villes, montagnes) in [(15, 0), (40, 30), (40, 0), (15, 30)] {
+                let r = Reglages { nb_ia: 4, villes_total: villes, montagnes_pct: montagnes, taille, ..Default::default() };
                 let (mut cfg, _) = Config::charger();
                 cfg.carte.seed = 3;
                 r.appliquer(&mut cfg);
                 let j = Jeu::nouveau(cfg, 4);
-                assert_eq!(j.villes.len(), villes + 5);
+                assert_eq!(j.villes.len(), villes);
             }
         }
     }

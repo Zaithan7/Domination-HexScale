@@ -43,7 +43,7 @@ impl Default for IaConfig {
 pub struct ArchipelConfig {
     pub largeur: i32,            // colonnes d'hexagones de la carte de l'archipel
     pub hauteur: i32,            // lignes
-    pub iles_neutres: usize,     // iles neutres (jaunes) a conquerir
+    pub iles_total: usize,       // nombre total d'iles (toi + IA + neutres)
     pub distance_min_iles: i32,  // distance minimale (en cases) entre deux iles
     pub ponts_max: usize,        // ponts max par ile (6 = un par cote de l'hexagone)
     pub ponts_retires_pct: f32,  // % de ponts retires au hasard (plus de passages obliges)
@@ -51,7 +51,7 @@ pub struct ArchipelConfig {
 
 impl Default for ArchipelConfig {
     fn default() -> Self {
-        ArchipelConfig { largeur: 60, hauteur: 40, iles_neutres: 12, distance_min_iles: 9, ponts_max: 6, ponts_retires_pct: 30.0 }
+        ArchipelConfig { largeur: 76, hauteur: 50, iles_total: 25, distance_min_iles: 8, ponts_max: 6, ponts_retires_pct: 30.0 }
     }
 }
 
@@ -85,7 +85,9 @@ pub struct JeuConfig {
     pub or_depart: f64,
     pub soldats_depart: f64,
     pub niveau_ville_depart: u32,
-    pub villes_neutres: usize,
+    /// Nombre total de villes sur l'ile (toi + IA + neutres).
+    #[serde(alias = "villes_neutres")]
+    pub villes_total: usize,
     pub secondes_par_case: f64,
     pub neutres_produisent: bool,
     #[serde(default = "un")]

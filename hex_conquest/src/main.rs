@@ -914,7 +914,7 @@ impl App {
         texte_centre("Chacun pour soi : les IA t'attaquent ET s'attaquent entre elles.", cx, 550.0, 22.0, LIGHTGRAY);
         let (tl, _, _) = TAILLES[self.reglages.taille];
         texte_centre(
-            &format!("Ile {} - {} villes neutres - IA {}", tl.to_lowercase(), self.reglages.villes_neutres, VITESSES_IA[self.reglages.vitesse_ia].0.to_lowercase()),
+            &format!("Ile {} - {} villes - IA {}", tl.to_lowercase(), self.reglages.villes_total, VITESSES_IA[self.reglages.vitesse_ia].0.to_lowercase()),
             cx,
             580.0,
             18.0,
@@ -935,7 +935,7 @@ impl App {
         self.titre("SETTINGS", 160.0);
         let r = self.reglages.clone();
         let lignes: [(&str, String); 5] = [
-            ("Villes neutres", r.villes_neutres.to_string()),
+            ("Villes sur l'ile", r.villes_total.to_string()),
             ("Montagnes", format!("{} %", r.montagnes_pct)),
             ("Taille de l'ile", TAILLES[r.taille].0.to_string()),
             ("Vitesse des IA", VITESSES_IA[r.vitesse_ia].0.to_string()),
@@ -953,7 +953,7 @@ impl App {
             if d != 0 {
                 let g = &mut self.reglages;
                 match k {
-                    0 => g.villes_neutres = (g.villes_neutres as i32 + 5 * d).max(5) as usize,
+                    0 => g.villes_total = (g.villes_total as i32 + 5 * d).max(15) as usize,
                     1 => g.montagnes_pct = (g.montagnes_pct as i32 + 2 * d).max(0) as u32,
                     2 => g.taille = (g.taille as i32 + d).max(0) as usize,
                     3 => g.vitesse_ia = (g.vitesse_ia as i32 + d).max(0) as usize,
