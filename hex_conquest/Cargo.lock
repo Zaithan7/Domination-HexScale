@@ -69,6 +69,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "domination_hexscale"
+version = "0.1.0"
+dependencies = [
+ "macroquad",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -132,15 +141,6 @@ name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
-
-[[package]]
-name = "hex_conquest"
-version = "0.1.0"
-dependencies = [
- "macroquad",
- "serde",
- "toml",
-]
 
 [[package]]
 name = "image"

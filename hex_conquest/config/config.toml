@@ -1,5 +1,5 @@
 # =====================================================================
-#  Hex Conquest - fichier de configuration (V0 demo)
+#  Domination HexScale - fichier de configuration (demo)
 #  Modifie les valeurs puis relance le jeu : pas besoin de recompiler.
 # =====================================================================
 
@@ -33,6 +33,17 @@ marge_attaque  = 1.15   # elle attaque seulement si elle a 15% de plus que la de
 reserve        = 0.2    # elle garde 20% de ses soldats dans chaque ville
 attaques_max   = 3      # max 3 armees bleues en route en meme temps
 # Elle vise en priorite les villes les plus proches de sa capitale.
+
+[archipel]
+# Echelle 2 : quand toute l'ile est a toi, on dezoome sur un archipel.
+# Ton ile devient UNE ile, avec le meme rendement (or et soldats) que toutes tes villes.
+# Tout le reste (soldats neutres, IA, couts) est multiplie pareil : meme ratio qu'au debut.
+largeur           = 60
+hauteur           = 40
+iles_neutres      = 12   # iles jaunes a conquerir
+distance_min_iles = 9    # distance minimale entre deux iles (en cases)
+ponts_max         = 6    # ponts max par ile (un par cote de l'hexagone)
+ponts_retires_pct = 30   # % de ponts retires au hasard pour creer des passages obliges
 
 [commandant]
 # Barre d'XP exponentielle : le 1er point coute xp_base, chaque suivant x xp_facteur

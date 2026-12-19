@@ -44,6 +44,33 @@ impl Case {
         t.map(|(dc, dr)| Case::new(self.col + dc, self.row + dr))
     }
 
+    fn depuis_cube(q: i32, r: i32) -> Case {
+        Case::new(q + (r - (r & 1)) / 2, r)
+    }
+
+    /// Ligne droite de cases de `self` a `o` (incluses), sans trou : sert a tracer les ponts.
+    pub fn ligne(self, o: Case) -> Vec<Case> {
+        let n = self.distance(o);
+        let (a, b, c) = self.cube();
+        let (x, y, z) = o.cube();
+        // petit decalage pour ne jamais tomber pile entre deux cases
+        let (a, b, c) = (a as f64 + 1e-6, b as f64 + 2e-6, c as f64 - 3e-6);
+        (0..=n)
+            .map(|i| {
+                let t = if n == 0 { 0.0 } else { i as f64 / n as f64 };
+                let (fq, fr, fs) = (a + (x as f64 - a) * t, b + (y as f64 - b) * t, c + (z as f64 - c) * t);
+                let (mut q, mut r, s) = (fq.round(), fr.round(), fs.round());
+                let (dq, dr, ds) = ((q - fq).abs(), (r - fr).abs(), (s - fs).abs());
+                if dq > dr && dq > ds {
+                    q = -r - s;
+                } else if dr > ds {
+                    r = -q - s;
+                }
+                Case::depuis_cube(q as i32, r as i32)
+            })
+            .collect()
+    }
+
     /// Centre de la case en coordonnees monde (taille = rayon de l'hexagone).
     pub fn centre(self, taille: f32) -> (f32, f32) {
         let x = taille * 3f32.sqrt() * (self.col as f32 + 0.5 * (self.row & 1) as f32);

@@ -1,8 +1,9 @@
-//! Hex Conquest - demo V0 (solo, hors ligne).
-//! Jeu de conquete sur une ile hexagonale. Inspire du genre "conquete de villes",
-//! sans reprendre le contenu d'un jeu existant.
+//! Domination HexScale - demo (solo, hors ligne).
+//! Jeu de conquete hexagonale a echelles : l'ile, puis l'archipel (et plus tard le continent...).
+//! Inspire du genre "conquete de villes", sans reprendre le contenu d'un jeu existant.
 
 mod alea;
+mod archipel;
 mod carte;
 mod config;
 mod ia;
@@ -33,12 +34,18 @@ const C_JOUEUR: Color = Color::new(0.95, 0.55, 0.12, 1.0);
 const C_MONTAGNE: Color = Color::new(0.55, 0.55, 0.57, 1.0);
 const C_MONTAGNE_BORD: Color = Color::new(0.42, 0.42, 0.44, 1.0);
 const VITESSES: [f64; 4] = [1.0, 2.0, 3.0, 5.0];
+const C_SABLE: Color = Color::new(0.93, 0.80, 0.30, 1.0);
+const C_SABLE_BORD: Color = Color::new(0.78, 0.65, 0.20, 1.0);
+const C_PONT: Color = Color::new(0.05, 0.05, 0.06, 1.0);
+const C_PONT_BOIS: Color = Color::new(0.55, 0.38, 0.20, 1.0);
+/// Duree de l'animation de dezoom (secondes).
+const DUREE_DEZOOM: f64 = 2.2;
 const C_NEUTRE: Color = Color::new(0.62, 0.62, 0.66, 1.0);
 const C_UI: Color = Color::new(0.08, 0.09, 0.12, 0.92);
 
 fn conf() -> Conf {
     Conf {
-        window_title: "Hex Conquest - Demo V0".to_owned(),
+        window_title: "Domination HexScale - Demo".to_owned(),
         window_width: 1440,
         window_height: 900,
         sample_count: 4,
@@ -46,6 +53,7 @@ fn conf() -> Conf {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Camera2 {
     zoom: f32,
     offset: Vec2, // position ecran du point monde (0,0)
@@ -75,11 +83,19 @@ struct Ui {
     retour_menu: bool,
 }
 
+/// Animation de dezoom : (debut, camera de depart, camera d'arrivee).
+struct Anim {
+    debut: f64,
+    de: Camera2,
+    vers: Camera2,
+}
+
 struct Etat {
     jeu: Jeu,
     cam: Camera2,
     ui: Ui,
     accu: f64,
+    anim: Option<Anim>,
 }
 
 impl Etat {
@@ -103,6 +119,7 @@ impl Etat {
                 retour_menu: false,
             },
             accu: 0.0,
+            anim: None,
         };
         e.cadrer();
         e.ui.selection = Some(0);
@@ -159,6 +176,14 @@ impl Etat {
         }
         if is_key_pressed(KeyCode::L) {
             self.jeu.auto_level = !self.jeu.auto_level;
+        }
+        // ile gagnee : Entree = dezoom vers l'archipel
+        if is_key_pressed(KeyCode::Enter) && self.jeu.gagne() && !self.jeu.est_archipel() {
+            self.dezoomer();
+        }
+        // F1 (test de la demo) : toute l'ile passe a toi, pour essayer le dezoom tout de suite
+        if is_key_pressed(KeyCode::F1) && !self.jeu.est_archipel() {
+            self.prendre_toute_l_ile();
         }
 
         // clavier
@@ -217,7 +242,7 @@ impl Etat {
 
         // zoom molette autour de la souris
         let (_, molette) = mouse_wheel();
-        if molette != 0.0 && !sur_ui {
+        if molette != 0.0 && !sur_ui && self.anim.is_none() {
             let avant = self.cam.vers_monde(souris);
             let f = if molette > 0.0 { 1.12 } else { 1.0 / 1.12 };
             self.cam.zoom = (self.cam.zoom * f).clamp(0.3, 4.0);
@@ -264,12 +289,65 @@ impl Etat {
                 (_, Some(v)) => {
                     if self.jeu.villes[v].proprio == Proprio::Joueur {
                         self.ui.selection = Some(v);
+                    } else if self.jeu.est_archipel() {
+                        self.msg("Selectionne d'abord une de tes iles (orange)");
                     } else {
                         self.msg("Selectionne d'abord une de tes villes (orange)");
                     }
                 }
                 (_, None) => self.ui.selection = None,
             }
+        }
+    }
+
+    /// Test : toutes les villes de l'ile passent au joueur (niveaux aleatoires 1-8).
+    fn prendre_toute_l_ile(&mut self) {
+        let n = self.jeu.villes.len();
+        for (i, v) in self.jeu.villes.iter_mut().enumerate() {
+            v.proprio = Proprio::Joueur;
+            v.level = v.level.max(1 + (i as u32 * 7 + 3) % 8);
+        }
+        self.jeu.armees.clear();
+        self.jeu.ia_eliminees.iter_mut().for_each(|e| *e = true);
+        self.msg(format!("Test : les {n} villes sont a toi. Entree = dezoom"));
+    }
+
+    /// Passage de l'ile a l'archipel, avec l'animation de dezoom.
+    fn dezoomer(&mut self) {
+        if let Err(e) = self.jeu.passer_archipel() {
+            self.msg(e);
+            return;
+        }
+        self.ui.selection = Some(0);
+        self.ui.apercu = None;
+        // arrivee : tout l'archipel cadre
+        self.cadrer();
+        let vers = self.cam;
+        // depart : camera tres zoomee sur ton ile, qui remplit l'ecran comme l'ile d'avant
+        let t = self.taille();
+        let (x, y) = self.jeu.villes[0].case.centre(t);
+        let zone = vec2(screen_width() - PANNEAU_L, screen_height() - BARRE_H);
+        let zoom = zone.min_element() * 0.9 / (7.0 * t * 3f32.sqrt());
+        let de = Camera2 { zoom, offset: vec2(zone.x / 2.0, BARRE_H + zone.y / 2.0) - vec2(x, y) * zoom };
+        self.cam = de;
+        self.anim = Some(Anim { debut: get_time(), de, vers });
+        self.msg("Dezoom : bienvenue sur l'archipel !");
+    }
+
+    /// Fait avancer l'animation de dezoom (zoom interpole en logarithme, adouci).
+    fn animer(&mut self) {
+        let Some(a) = &self.anim else { return };
+        let k = ((get_time() - a.debut) / DUREE_DEZOOM).clamp(0.0, 1.0) as f32;
+        let e = k * k * (3.0 - 2.0 * k);
+        let zone = vec2(screen_width() - PANNEAU_L, screen_height() - BARRE_H);
+        let centre_ecran = vec2(zone.x / 2.0, BARRE_H + zone.y / 2.0);
+        let monde = |c: &Camera2| (centre_ecran - c.offset) / c.zoom;
+        let zoom = (a.de.zoom.ln() + (a.vers.zoom.ln() - a.de.zoom.ln()) * e).exp();
+        let centre = monde(&a.de).lerp(monde(&a.vers), e);
+        self.cam = Camera2 { zoom, offset: centre_ecran - centre * zoom };
+        if k >= 1.0 {
+            self.cam = a.vers;
+            self.anim = None;
         }
     }
 
@@ -301,7 +379,7 @@ impl Etat {
 
     // ---------------------------------------------------------------- simulation
     fn simuler(&mut self) {
-        if self.ui.pause || self.jeu.gagne() || self.jeu.perdu() {
+        if self.ui.pause || self.jeu.gagne() || self.jeu.perdu() || self.anim.is_some() {
             return;
         }
         let dt = self.jeu.dt_tick();
@@ -316,6 +394,7 @@ impl Etat {
 
     // ------------------------------------------------------------------- dessin
     fn dessiner(&mut self) {
+        self.animer();
         clear_background(C_OCEAN_BORD);
         let t = self.taille();
         let z = self.cam.zoom;
@@ -328,7 +407,13 @@ impl Etat {
             if p.x < -r * 2.0 || p.y < -r * 2.0 || p.x > screen_width() + r * 2.0 || p.y > screen_height() + r * 2.0 {
                 continue;
             }
+            // archipel : tes iles en vert, les autres en jaune (sable)
+            let a_toi = |c: Case| match &self.jeu.archipel {
+                Some(a) => a.ile_a(&self.jeu.carte, c).is_some_and(|i| self.jeu.villes[i].proprio == Proprio::Joueur),
+                None => true,
+            };
             let (fond, bord) = match self.jeu.carte.terrain(c) {
+                Terrain::Plaine if !a_toi(c) => (C_SABLE, C_SABLE_BORD),
                 Terrain::Plaine => (C_PLAINE, C_PLAINE_BORD),
                 Terrain::Ocean => (C_OCEAN, C_OCEAN_BORD),
                 Terrain::Montagne => (C_MONTAGNE, C_MONTAGNE_BORD),
@@ -340,6 +425,14 @@ impl Etat {
                 let h = r * 0.55;
                 draw_triangle(vec2(p.x, p.y - h), vec2(p.x - h * 0.9, p.y + h * 0.6), vec2(p.x + h * 0.9, p.y + h * 0.6), Color::new(0.38, 0.38, 0.4, 1.0));
                 draw_triangle(vec2(p.x, p.y - h), vec2(p.x - h * 0.35, p.y - h * 0.4), vec2(p.x + h * 0.35, p.y - h * 0.4), Color::new(0.95, 0.95, 0.97, 1.0));
+            }
+        }
+
+        // ponts de l'archipel : trait noir avec un plancher en bois
+        if let Some(a) = &self.jeu.archipel {
+            for p in &a.ponts {
+                self.dessiner_chemin(&p.cases, 0, C_PONT, (7.0 * z).max(3.0));
+                self.dessiner_chemin(&p.cases, 0, C_PONT_BOIS, (3.0 * z).max(1.2));
             }
         }
 
@@ -373,8 +466,7 @@ impl Etat {
             let p = self.cam.vers_ecran(x0 + (x1 - x0) * frac, y0 + (y1 - y0) * frac);
             draw_circle(p.x, p.y, (r * 0.42).max(6.0), Color::new(0.08, 0.08, 0.1, 1.0));
             draw_circle(p.x, p.y, (r * 0.32).max(4.5), col_a);
-            let txt = format!("{}", a.soldats as i64);
-            texte_centre(&txt, p.x, p.y - r * 0.55 - 4.0, 16.0, WHITE);
+            texte_centre(&fmt_n(a.soldats), p.x, p.y - r * 0.55 - 4.0, 16.0, WHITE);
         }
 
         // villes
@@ -394,9 +486,8 @@ impl Etat {
             draw_circle(p.x, p.y, rv, Color::new(0.1, 0.1, 0.1, 1.0));
             draw_circle(p.x, p.y, rv - 2.0, col);
             texte_centre(&format!("{}", v.level), p.x, p.y + 5.0, (rv * 1.3).clamp(16.0, 30.0), BLACK);
-            let soldats = format!("{}", v.soldats.floor() as i64);
-            texte_centre(&soldats, p.x, p.y + rv + 14.0, 17.0, WHITE);
-            if z > 0.8 || Some(i) == self.ui.survol || Some(i) == self.ui.selection {
+            texte_centre(&fmt_n(v.soldats), p.x, p.y + rv + 14.0, 17.0, WHITE);
+            if z > 0.8 || self.jeu.est_archipel() || Some(i) == self.ui.survol || Some(i) == self.ui.selection {
                 texte_centre(&v.nom, p.x, p.y - rv - 6.0, 15.0, Color::new(1.0, 1.0, 1.0, 0.85));
             }
         }
@@ -428,11 +519,13 @@ impl Etat {
         let (pu, pg) = j.prod_totale();
         let soldats: f64 = j.villes.iter().filter(|v| v.proprio == Proprio::Joueur).map(|v| v.soldats).sum();
         let txt = format!(
-            "Or {} (+{}/s)   Soldats {} (+{}/s)   Villes {}/{}   {}   x{}{}   FPS {} (logique {})",
-            j.or.floor() as i64,
-            pg.round(),
-            soldats.floor() as i64,
-            pu.round(),
+            "{}   Or {} (+{}/s)   Soldats {} (+{}/s)   {} {}/{}   {}   x{}{}   FPS {} (logique {})",
+            if j.est_archipel() { "ARCHIPEL" } else { "ILE" },
+            fmt_n(j.or),
+            fmt_n(pg),
+            fmt_n(soldats),
+            fmt_n(pu),
+            if j.est_archipel() { "Iles" } else { "Villes" },
             j.nb_villes_joueur(),
             j.villes.len(),
             format_temps(j.temps_total),
@@ -462,7 +555,13 @@ impl Etat {
             *y += taille + 4.0;
         };
 
-        ligne("HEX CONQUEST - Demo V0", &mut y, 24.0, C_JOUEUR);
+        ligne("DOMINATION HEXSCALE", &mut y, 24.0, C_JOUEUR);
+        let echelle = if self.jeu.est_archipel() {
+            format!("Echelle 2 : archipel (x{})", fmt_n(self.jeu.mult))
+        } else {
+            "Echelle 1 : l'ile".to_string()
+        };
+        ligne(&echelle, &mut y, 16.0, LIGHTGRAY);
 
         // ville survolee ou selectionnee
         let focus = self.ui.survol.or(self.ui.selection);
@@ -477,9 +576,13 @@ impl Etat {
             ligne(&v.nom, &mut y, 22.0, WHITE);
             ligne(&format!("Proprietaire : {proprio}"), &mut y, 18.0, LIGHTGRAY);
             ligne(&format!("Niveau : {} / {}", v.level, self.jeu.niveau_max(v.proprio).max(v.level)), &mut y, 18.0, LIGHTGRAY);
-            ligne(&format!("Soldats : {}", v.soldats.floor() as i64), &mut y, 18.0, LIGHTGRAY);
-            ligne(&format!("Rempart : +{}%  (defense {})", s.rempart, (v.soldats * s.multiplicateur_defense()).floor() as i64), &mut y, 18.0, LIGHTGRAY);
-            ligne(&format!("Production : {} soldats/s, {} or/s", s.prod_unite, s.prod_gold), &mut y, 18.0, LIGHTGRAY);
+            ligne(&format!("Soldats : {}", fmt_n(v.soldats)), &mut y, 18.0, LIGHTGRAY);
+            ligne(&format!("Rempart : +{}%  (defense {})", s.rempart, fmt_n(v.soldats * s.multiplicateur_defense())), &mut y, 18.0, LIGHTGRAY);
+            let m = self.jeu.mult;
+            ligne(&format!("Production : {} soldats/s, {} or/s", fmt_n(s.prod_unite * m), fmt_n(s.prod_gold * m)), &mut y, 18.0, LIGHTGRAY);
+            if let Some(a) = &self.jeu.archipel {
+                ligne(&format!("Ponts : {} / 6", a.nb_ponts(i)), &mut y, 18.0, LIGHTGRAY);
+            }
         } else {
             ligne("Aucune ville selectionnee", &mut y, 18.0, LIGHTGRAY);
         }
@@ -500,11 +603,11 @@ impl Etat {
                     ligne(&format!("Trajet : {c} cases = {}", format_temps(duree)), &mut y, 18.0, LIGHTGRAY);
                 }
                 if cible.proprio == Proprio::Joueur {
-                    ligne(&format!("Renfort : {} soldats", n as i64), &mut y, 18.0, LIGHTGRAY);
+                    ligne(&format!("Renfort : {} soldats", fmt_n(n)), &mut y, 18.0, LIGHTGRAY);
                 } else {
                     let def = cible.soldats * self.jeu.cfg.niveau(cible.level).multiplicateur_defense();
                     let att = n * (1.0 + self.jeu.bonus_degats());
-                    ligne(&format!("Attaque {} vs defense {}", att.floor() as i64, def.floor() as i64), &mut y, 18.0, LIGHTGRAY);
+                    ligne(&format!("Attaque {} vs defense {}", fmt_n(att), fmt_n(def)), &mut y, 18.0, LIGHTGRAY);
                     let (t, c) = if att > def { ("-> VICTOIRE probable", GREEN) } else { ("-> DEFAITE (defense gagne)", RED) };
                     ligne(t, &mut y, 18.0, c);
                 }
@@ -574,7 +677,7 @@ impl Etat {
             }
             y += 36.0;
             let lbl = match self.jeu.cout_amelioration(s) {
-                Some(c) => format!("Ameliorer niv {} ({} or) [U]", self.jeu.villes[s].level + 1, c as i64),
+                Some(c) => format!("Ameliorer niv {} ({} or) [U]", self.jeu.villes[s].level + 1, fmt_n(c)),
                 None => "Niveau max".to_string(),
             };
             if bouton(x, y, PANNEAU_L - 32.0, 30.0, &lbl, false) {
@@ -589,7 +692,7 @@ impl Etat {
             "Clic : ta ville puis la cible",
             "Clic droit / Echap : deselection",
             "Espace : pause  C : centrer  N : ile",
-            "M : menu",
+            "M : menu   F1 : test (toute l'ile)",
         ] {
             ligne(l, &mut y, 16.0, LIGHTGRAY);
         }
@@ -625,9 +728,17 @@ impl Etat {
         if self.jeu.gagne() {
             let cx = (screen_width() - PANNEAU_L) / 2.0;
             let cy = screen_height() / 2.0;
-            draw_rectangle(cx - 260.0, cy - 50.0, 520.0, 100.0, C_UI);
-            texte_centre("L'ILE EST A TOI !", cx, cy - 5.0, 40.0, C_JOUEUR);
-            texte_centre(&format!("Temps : {}  -  N : rejouer   M : menu", format_temps(self.jeu.temps_total)), cx, cy + 30.0, 20.0, WHITE);
+            if self.jeu.est_archipel() {
+                draw_rectangle(cx - 300.0, cy - 60.0, 600.0, 120.0, C_UI);
+                texte_centre("L'ARCHIPEL EST A TOI !", cx, cy - 15.0, 40.0, C_JOUEUR);
+                texte_centre("Prochaine echelle : le continent (bientot)", cx, cy + 18.0, 20.0, YELLOW);
+                texte_centre(&format!("Temps : {}  -  N : rejouer   M : menu", format_temps(self.jeu.temps_total)), cx, cy + 45.0, 20.0, WHITE);
+            } else {
+                draw_rectangle(cx - 300.0, cy - 60.0, 600.0, 120.0, C_UI);
+                texte_centre("L'ILE EST A TOI !", cx, cy - 15.0, 40.0, C_JOUEUR);
+                texte_centre("ENTREE : dezoomer vers l'archipel", cx, cy + 18.0, 24.0, YELLOW);
+                texte_centre(&format!("Temps : {}  -  N : rejouer   M : menu", format_temps(self.jeu.temps_total)), cx, cy + 45.0, 20.0, WHITE);
+            }
         } else if self.jeu.perdu() {
             let cx = (screen_width() - PANNEAU_L) / 2.0;
             let cy = screen_height() / 2.0;
@@ -670,6 +781,18 @@ fn bouton_taille(x: f32, y: f32, w: f32, h: f32, txt: &str, actif: bool, taille:
     draw_rectangle_lines(x, y, w, h, 1.5, Color::new(0.5, 0.5, 0.55, 1.0));
     texte_centre(txt, x + w / 2.0, y + h / 2.0 + taille / 3.0, taille, if actif { BLACK } else { WHITE });
     survol && is_mouse_button_pressed(MouseButton::Left)
+}
+
+/// Nombres lisibles : 950, 12.5k, 3.2M.
+fn fmt_n(x: f64) -> String {
+    let x = x.floor();
+    if x.abs() >= 1e6 {
+        format!("{:.1}M", x / 1e6)
+    } else if x.abs() >= 1e4 {
+        format!("{:.1}k", x / 1e3)
+    } else {
+        format!("{}", x as i64)
+    }
 }
 
 fn format_temps(s: f64) -> String {
@@ -757,8 +880,8 @@ impl App {
     fn ecran_menu(&mut self) {
         self.fond();
         let cx = screen_width() / 2.0;
-        self.titre("HEX CONQUEST", 210.0);
-        texte_centre("Demo V0  -  conquete solo, hors ligne", cx, 255.0, 24.0, LIGHTGRAY);
+        self.titre("DOMINATION HEXSCALE", 210.0);
+        texte_centre("Demo  -  de l'ile a l'archipel, conquete solo hors ligne", cx, 255.0, 24.0, LIGHTGRAY);
         let (w, h) = (340.0, 62.0);
         let x = cx - w / 2.0;
         let mut y = 330.0;
@@ -913,6 +1036,15 @@ async fn main() {
                 app.ecran = Ecran::ChoixIa;
             }
             "reglages" => app.ecran = Ecran::Reglages,
+            "archipel" => {
+                let (mut cfg, infos) = Config::charger();
+                app.reglages.appliquer(&mut cfg);
+                let mut etat = Etat::nouveau(cfg, infos, 4);
+                etat.prendre_toute_l_ile();
+                etat.dezoomer();
+                app.partie = Some(etat);
+                app.ecran = Ecran::Jeu;
+            }
             _ => {
                 let (mut cfg, infos) = Config::charger();
                 app.reglages.appliquer(&mut cfg);
@@ -934,7 +1066,11 @@ async fn main() {
             } else {
                 app.frame();
             }
-            if frame == 700 || (ecran != "jeu" && frame == 5) {
+            let fin = match ecran.as_str() {
+                "jeu" | "archipel" => 700,
+                _ => 5,
+            };
+            if frame == fin {
                 get_screen_data().export_png(&fichier);
                 return;
             }

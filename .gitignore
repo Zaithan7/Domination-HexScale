@@ -6,3 +6,6 @@
 
 # Reglages personnels du menu Settings
 /hex_conquest/config/reglages.toml
+
+# Exe Windows de la demo
+/Build/

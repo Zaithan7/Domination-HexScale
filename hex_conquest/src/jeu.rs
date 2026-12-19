@@ -2,6 +2,7 @@
 //! commandant (XP) et IA (jusqu'a 4, en chacun pour soi, voir `ia.rs`).
 
 use crate::alea::Alea;
+use crate::archipel::Archipel;
 use crate::carte::{Carte, Case};
 use crate::config::Config;
 
@@ -123,9 +124,14 @@ pub struct Jeu {
     pub auto_level: bool,
     pub(crate) ia_chrono: f64,
     pub(crate) ia_capitales: Vec<usize>, // capitale de chaque IA (centre de son expansion)
+    /// Echelle des valeurs : 1 sur l'ile. Sur l'archipel, production, soldats, or et couts
+    /// sont multiplies par ce facteur (= le rendement de toutes tes villes de l'ile).
+    pub mult: f64,
+    /// Some(..) quand on a dezoome sur l'archipel (les armees passent par les ponts).
+    pub archipel: Option<Archipel>,
 }
 
-const NOMS: [&str; 40] = [
+pub(crate) const NOMS: [&str; 40] = [
     "Aldria", "Brumeval", "Corvane", "Dunmoor", "Estrelle", "Faucombe", "Galdor", "Hautegarde",
     "Isenbrook", "Jorvik", "Karsten", "Lunemer", "Mirebois", "Norvale", "Orlande", "Pierrelune",
     "Quarnel", "Rochefer", "Sylvane", "Thalor", "Ulmeraie", "Valombre", "Westmark", "Xandre",
@@ -227,6 +233,8 @@ impl Jeu {
                 auto_level: false,
                 ia_chrono: 0.0,
                 ia_capitales: (1..=nb_ia).collect(),
+                mult: 1.0,
+                archipel: None,
             };
         }
     }
@@ -243,19 +251,20 @@ impl Jeu {
 
         // Production (bonus revenus du commandant pour le joueur)
         let bonus_rev = 1.0 + self.commandant.revenus as f64 / 100.0;
+        let m = self.mult;
         for v in &mut self.villes {
             let stats = self.cfg.niveau(v.level);
             match v.proprio {
                 Proprio::Joueur => {
-                    v.soldats += stats.prod_unite * bonus_rev * dt;
-                    self.or += stats.prod_gold * bonus_rev * dt;
+                    v.soldats += stats.prod_unite * m * bonus_rev * dt;
+                    self.or += stats.prod_gold * m * bonus_rev * dt;
                 }
                 Proprio::Ia(id) => {
-                    v.soldats += stats.prod_unite * dt;
-                    self.or_ia[id] += stats.prod_gold * dt;
+                    v.soldats += stats.prod_unite * m * dt;
+                    self.or_ia[id] += stats.prod_gold * m * dt;
                 }
                 Proprio::Neutre if self.cfg.jeu.neutres_produisent => {
-                    v.soldats += stats.prod_unite * dt;
+                    v.soldats += stats.prod_unite * m * dt;
                 }
                 Proprio::Neutre => {}
             }
@@ -292,7 +301,8 @@ impl Jeu {
         let stats = self.cfg.niveau(self.villes[a.cible].level);
         let rempart = stats.rempart;
         let mult = stats.multiplicateur_defense();
-        let xp_soldat = self.cfg.commandant.xp_par_soldat_tue;
+        // sur l'archipel les armees sont x mult : l'XP par soldat est divisee d'autant
+        let xp_soldat = self.cfg.commandant.xp_par_soldat_tue / self.mult;
         let xp_conquete = self.cfg.commandant.xp_par_conquete;
         let def_proprio = self.villes[a.cible].proprio;
         let v = &mut self.villes[a.cible];
@@ -469,7 +479,12 @@ impl Jeu {
         if n < 1.0 {
             return Err("Pas assez de soldats".into());
         }
-        let chemin = self.chemin(depart, cible).ok_or("Aucun chemin libre (ocean, montagnes ou villes)")?;
+        let erreur = if self.est_archipel() {
+            "Pas de pont : il faut un pont depuis une de tes iles"
+        } else {
+            "Aucun chemin libre (ocean, montagnes ou villes)"
+        };
+        let chemin = self.chemin(depart, cible).ok_or(erreur)?;
         let (bonus_degats, sec_par_case) = match proprio {
             Proprio::Joueur => (self.bonus_degats(), self.sec_par_case()),
             _ => (0.0, self.cfg.jeu.secondes_par_case),
@@ -506,6 +521,9 @@ impl Jeu {
     /// Chemin d'une ville a une autre : contourne l'ocean, les montagnes ET les autres villes
     /// (une ville occupe tout son hexagone, on ne peut pas la traverser).
     pub fn chemin(&self, depart: usize, cible: usize) -> Option<Vec<Case>> {
+        if let Some(a) = &self.archipel {
+            return a.chemin(&self.villes, depart, cible);
+        }
         let villes: Vec<Case> = self.villes.iter().map(|v| v.case).collect();
         chemin_entre(&self.carte, &villes, depart, cible)
     }
@@ -528,7 +546,7 @@ impl Jeu {
         if v.level >= self.niveau_max(v.proprio) {
             return None;
         }
-        Some(self.cfg.niveau(v.level + 1).min_gold_update)
+        Some(self.cfg.niveau(v.level + 1).min_gold_update * self.mult)
     }
 
     /// Ameliore une ville avec l'or de son proprietaire.
@@ -603,7 +621,7 @@ impl Jeu {
                 (s.prod_unite, s.prod_gold)
             })
             .fold((0.0, 0.0), |(a, b), (c, d)| (a + c, b + d));
-        (u * b, g * b)
+        (u * b * self.mult, g * b * self.mult)
     }
 
     pub fn gagne(&self) -> bool {

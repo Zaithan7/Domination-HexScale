@@ -13,6 +13,8 @@ pub struct Config {
     pub ia: IaConfig,
     #[serde(default)]
     pub commandant: CommandantConfig,
+    #[serde(default)]
+    pub archipel: ArchipelConfig,
     pub niveaux: Vec<NiveauConfig>,
 }
 
@@ -31,6 +33,24 @@ pub struct IaConfig {
 impl Default for IaConfig {
     fn default() -> Self {
         IaConfig { active: true, or_depart: 2500.0, soldats_depart: 2500.0, reflexion_s: 1.5, marge_attaque: 1.15, reserve: 0.2, attaques_max: 3 }
+    }
+}
+
+/// Echelle 2 : l'archipel (apres avoir conquis toute l'ile).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct ArchipelConfig {
+    pub largeur: i32,            // colonnes d'hexagones de la carte de l'archipel
+    pub hauteur: i32,            // lignes
+    pub iles_neutres: usize,     // iles neutres (jaunes) a conquerir
+    pub distance_min_iles: i32,  // distance minimale (en cases) entre deux iles
+    pub ponts_max: usize,        // ponts max par ile (6 = un par cote de l'hexagone)
+    pub ponts_retires_pct: f32,  // % de ponts retires au hasard (plus de passages obliges)
+}
+
+impl Default for ArchipelConfig {
+    fn default() -> Self {
+        ArchipelConfig { largeur: 60, hauteur: 40, iles_neutres: 12, distance_min_iles: 9, ponts_max: 6, ponts_retires_pct: 30.0 }
     }
 }
 

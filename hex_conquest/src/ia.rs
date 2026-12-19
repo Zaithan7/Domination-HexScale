@@ -46,14 +46,17 @@ impl Jeu {
             let besoin = (defense * marge + 20.0).ceil();
             let case_cible = v.case;
 
-            // Sa ville la plus proche de la cible qui a assez de soldats.
-            let source = (0..self.villes.len())
+            // Sa ville la plus proche de la cible qui a assez de soldats ET un chemin
+            // (sur l'archipel, il faut un pont depuis une de ses iles).
+            let mut sources: Vec<usize> = (0..self.villes.len())
                 .filter(|&i| self.villes[i].proprio == moi)
                 .filter(|&i| (self.villes[i].soldats * (1.0 - reserve)).floor() >= besoin)
-                .min_by_key(|&i| self.villes[i].case.distance(case_cible));
-
-            if let Some(src) = source {
-                let _ = self.lancer(src, dst, besoin);
+                .collect();
+            sources.sort_by_key(|&i| self.villes[i].case.distance(case_cible));
+            for src in sources {
+                if self.lancer(src, dst, besoin).is_ok() {
+                    break;
+                }
             }
             // sinon : pas encore prenable, on passe a la suivante (un peu plus loin)
         }
