@@ -202,8 +202,8 @@ impl Echelle {
             Echelle::Archipel => "Iles",
             Echelle::Continent => "Territoires",
             Echelle::Systeme => "Planetes",
-            Echelle::Secteur => "Systemes",
-            Echelle::Galaxie => "Secteurs",
+            // la galaxie : ton secteur x5, donc toujours des systemes
+            Echelle::Secteur | Echelle::Galaxie => "Systemes",
             Echelle::Univers => "Galaxies",
         }
     }
@@ -215,8 +215,7 @@ impl Echelle {
             Echelle::Archipel => "une de tes iles",
             Echelle::Continent => "un de tes territoires",
             Echelle::Systeme => "une de tes planetes",
-            Echelle::Secteur => "un de tes systemes",
-            Echelle::Galaxie => "un de tes secteurs",
+            Echelle::Secteur | Echelle::Galaxie => "un de tes systemes",
             Echelle::Univers => "une de tes galaxies",
         }
     }

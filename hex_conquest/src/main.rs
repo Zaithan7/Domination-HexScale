@@ -18,6 +18,7 @@ mod interface;
 mod jeu;
 mod reglages;
 mod rendu;
+mod rendu_espace;
 mod reseau;
 mod son;
 mod stats_joueur;
@@ -48,6 +49,8 @@ const C_DEFAITE: Color = Color::new(0.92, 0.25, 0.25, 1.0);
 const C_MONTAGNE: Color = Color::new(0.55, 0.55, 0.57, 1.0);
 const C_MONTAGNE_BORD: Color = Color::new(0.42, 0.42, 0.44, 1.0);
 /// Vitesses 1, 2, 3 = x3, x5, x7 (la pause est a part).
+/// Zoom minimum (la galaxie est grande).
+const ZOOM_MIN: f32 = 0.08;
 const VITESSES: [f64; 3] = [3.0, 5.0, 7.0];
 /// Duree de l'animation de dezoom (secondes).
 const DUREE_DEZOOM: f64 = 3.2;
@@ -179,7 +182,7 @@ impl Etat {
         let h = t * 1.5 * (self.jeu.carte.hauteur as f32 - 1.0) + 2.0 * t;
         let zone_w = screen_width() - PANNEAU_L;
         let zone_h = screen_height() - BARRE_H - BAS_H;
-        self.cam.zoom = (zone_w / w).min(zone_h / h).clamp(0.3, 4.0);
+        self.cam.zoom = (zone_w / w).min(zone_h / h).clamp(ZOOM_MIN, 4.0);
         self.cam.offset = vec2(
             (zone_w - w * self.cam.zoom) / 2.0 + t * 3f32.sqrt() / 2.0 * self.cam.zoom,
             BARRE_H + (zone_h - h * self.cam.zoom) / 2.0 + t * self.cam.zoom,
@@ -300,7 +303,7 @@ impl Etat {
         if molette != 0.0 && !sur_ui && self.anim.is_none() {
             let avant = self.cam.vers_monde(souris);
             let f = if molette > 0.0 { 1.12 } else { 1.0 / 1.12 };
-            self.cam.zoom = (self.cam.zoom * f).clamp(0.3, 4.0);
+            self.cam.zoom = (self.cam.zoom * f).clamp(ZOOM_MIN, 4.0);
             self.cam.offset = souris - avant * self.cam.zoom;
         }
 
@@ -406,6 +409,11 @@ impl Etat {
                 let (x, y) = (tr.centre_nouveau.0 * t, tr.centre_nouveau.1 * t);
                 Camera2 { zoom, offset: vec2(zone.x / 2.0, BARRE_H + zone.y / 2.0) - vec2(x, y) * zoom }
             }
+            // galaxie : on part de ton secteur, puis on recule et la galaxie apparait autour
+            None if suivante == Echelle::Galaxie => {
+                let n = (self.jeu.villes.len() - 1) / crate::galaxie::COPIES;
+                self.camera_sur(&(0..n).collect::<Vec<_>>())
+            }
             None => vers,
         };
         self.cam = de;
@@ -508,16 +516,25 @@ impl Etat {
         let z = self.cam.zoom;
         let r = t * z;
         let largeur = self.jeu.carte.largeur;
+        // l'espace (systeme, secteur, galaxie) se dessine en points, plus en hexagones
+        let espace = e.spatiale();
+        if espace {
+            self.dessiner_fond_espace(temps);
+        }
 
         // cases
         for c in self.jeu.carte.toutes_les_cases() {
+            // espace : seul ton continent en reduit (ta planete, au systeme solaire) reste en cases
+            let dans_capitale = self.jeu.zone_capitale.is_some_and(|(z0, zr)| c.distance(z0) <= zr);
+            if espace && !(dans_capitale && e == Echelle::Systeme) {
+                continue;
+            }
             let (x, y) = c.centre(t);
             let p = self.cam.vers_ecran(x, y);
             if p.x < -r * 2.0 || p.y < -r * 2.0 || p.x > screen_width() + r * 2.0 || p.y > screen_height() + r * 2.0 {
                 continue;
             }
             // ta capitale garde les couleurs de l'echelle d'avant (ton continent devient ta planete...)
-            let dans_capitale = self.jeu.zone_capitale.is_some_and(|(z0, zr)| c.distance(z0) <= zr);
             let th = if dans_capitale { theme(e.precedente().unwrap_or(e)) } else { theme(e) };
             let terrain = self.jeu.carte.terrain(c);
             // route spatiale : un fin chemin sur le vide
@@ -585,10 +602,11 @@ impl Etat {
                     draw_circle_lines(ps.x, ps.y, d, (1.0 * z).max(0.6), Color::new(1.0, 0.9, 0.6, 0.16));
                 }
             }
-            draw_circle(ps.x, ps.y, r * 4.2, Color::new(1.0, 0.75, 0.2, 0.12));
         }
 
-        self.dessiner_frontieres();
+        if !espace {
+            self.dessiner_frontieres();
+        }
 
         // dezoom : l'ancienne carte par-dessus, a sa place dans ta capitale, qui s'efface en reculant
         let mut alpha = 0.0;
@@ -603,9 +621,10 @@ impl Etat {
                     let (x, y) = e.vers_nouveau(c.centre(1.0), tr.centre_nouveau, tr.echelle);
                     self.cam.vers_ecran(x * t, y * t)
                 };
+                let avant_espace = self.jeu.echelle.precedente().is_some_and(|p| p.spatiale());
                 for c in e.carte.toutes_les_cases() {
                     let terrain = e.carte.terrain(c);
-                    if terrain == Terrain::Ocean {
+                    if terrain == Terrain::Ocean || avant_espace {
                         continue;
                     }
                     let p = ecran(&c);
@@ -678,17 +697,19 @@ impl Etat {
             let rv = (r * 0.8).max(11.0);
             let s = (r * 0.85).max(13.0);
             // la ville occupe tout son hexagone (case infranchissable pour les armees)
-            if e.spatiale() {
-                draw_poly(p.x, p.y, 6, r, 30.0, rendu::alpha(col, 0.18));
+            if espace {
+                draw_circle(p.x, p.y, r.max(s * 0.9), rendu::alpha(col, 0.18));
             } else {
                 rendu::hex_relief(p.x, p.y, r.max(s * 1.05), rendu::melanger(Color::new(0.45, 0.42, 0.36, 1.0), col, 0.6));
             }
             // selection : anneau qui pulse ; survol : anneau doux
             let pulse = (temps * 4.0).sin() * 0.5 + 0.5;
+            let rs = if espace { r.max(s * 0.9) * 1.25 } else { r };
+            let anneau = |rr: f32, ep: f32, c: Color| if espace { draw_circle_lines(p.x, p.y, rr, ep, c) } else { draw_poly_lines(p.x, p.y, 6, rr, 30.0, ep, c) };
             if Some(i) == self.ui.selection {
-                draw_poly_lines(p.x, p.y, 6, r + 2.0 + pulse * 3.0, 30.0, 3.0, Color::new(1.0, 1.0, 1.0, 0.6 + 0.4 * pulse));
+                anneau(rs + 2.0 + pulse * 3.0, 3.0, Color::new(1.0, 1.0, 1.0, 0.6 + 0.4 * pulse));
             } else if Some(i) == self.ui.survol {
-                draw_poly_lines(p.x, p.y, 6, r + 2.0, 30.0, 2.5, Color::new(1.0, 0.95, 0.6, 0.85));
+                anneau(rs + 2.0, 2.5, Color::new(1.0, 0.95, 0.6, 0.85));
             }
             if e.spatiale() {
                 rendu::astre(p.x, p.y, s * 0.8, col, v.level, temps);
@@ -700,8 +721,13 @@ impl Etat {
                 let saut = (temps * 3.0).sin().abs() * s * 0.25;
                 rendu::coffre(p.x - s * 0.9, p.y - s * 0.9 - saut, (s * 0.55).max(9.0), 0.0, 0.6 + 0.4 * (temps * 4.0).sin());
             }
-            rendu::pastille(&fmt_n(v.soldats), p.x, p.y + rv.max(s) + 10.0, 16.0, Color::new(0.05, 0.05, 0.08, 0.8), WHITE);
-            if z > 0.8 || self.jeu.echelle != Echelle::Ile || Some(i) == self.ui.survol || Some(i) == self.ui.selection {
+            // galaxie (126 lieux) : de loin, seulement l'essentiel
+            let important = i == 0 || Some(i) == self.jeu.noyau_boss || Some(i) == self.ui.survol || Some(i) == self.ui.selection;
+            let galaxie_loin = e == Echelle::Galaxie && z < 0.45;
+            if !galaxie_loin || important || v.proprio.est_ia() {
+                rendu::pastille(&fmt_n(v.soldats), p.x, p.y + rv.max(s) + 10.0, 16.0, Color::new(0.05, 0.05, 0.08, 0.8), WHITE);
+            }
+            if (galaxie_loin && important) || (!galaxie_loin && (z > 0.8 || self.jeu.echelle != Echelle::Ile || Some(i) == self.ui.survol || Some(i) == self.ui.selection)) {
                 texte_centre(&v.nom, p.x, p.y - rv.max(s * 1.1) - 10.0, 15.0, Color::new(1.0, 1.0, 1.0, 0.9));
             }
         }

@@ -210,8 +210,10 @@ impl Etat {
         rendu::ecrire_style("STATS", x + 16.0, y + 32.0, 24.0, C_ACCENT, Style::Titre);
         let e = j.echelle;
         let fin = Echelle::FINALE;
-        let sous = if e == Echelle::Ile { format!("{}  -  echelle 1 / {fin}", e.titre()) } else { format!("{}  -  echelle {} / {fin}  (x{})", e.titre(), e.numero(), fmt_n(j.mult)) };
-        rendu::ecrire(&sous, x + 16.0, y + 56.0, 14.0, Color::new(0.75, 0.77, 0.82, 1.0));
+        // 2 lignes courtes pour ne pas deborder sur la colonne de l'or
+        let sous = if e == Echelle::Ile { format!("echelle 1 / {fin}") } else { format!("echelle {} / {fin}   x{}", e.numero(), fmt_n(j.mult)) };
+        rendu::ecrire_style(e.titre(), x + 16.0, y + 54.0, 14.0, Color::new(0.85, 0.87, 0.92, 1.0), Style::Gras);
+        rendu::ecrire(&sous, x + 16.0, y + 70.0, 12.0, Color::new(0.65, 0.67, 0.72, 1.0));
         let mut cx = x + 190.0;
         for (nom, val, sous) in &colonnes {
             draw_line(cx - 10.0, y + 12.0, cx - 10.0, y + h - 12.0, 1.0, Color::new(1.0, 1.0, 1.0, 0.12));
