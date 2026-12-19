@@ -51,6 +51,8 @@ fn conf() -> Conf {
         window_width: 1440,
         window_height: 900,
         sample_count: 4,
+        // plein ecran ou fenetre : le choix enregistre dans Settings
+        fullscreen: Reglages::charger().plein_ecran,
         ..Default::default()
     }
 }
@@ -941,21 +943,22 @@ impl App {
         let cx = screen_width() / 2.0;
         self.titre("SETTINGS", 160.0);
         let r = self.reglages.clone();
-        let lignes: [(&str, String); 5] = [
+        let lignes: [(&str, String); 6] = [
             ("Villes sur l'ile", r.villes_total.to_string()),
             ("Montagnes", format!("{} %", r.montagnes_pct)),
             ("Taille de l'ile", TAILLES[r.taille].0.to_string()),
             ("Vitesse des IA", VITESSES_IA[r.vitesse_ia].0.to_string()),
             ("Attaques max par IA", r.attaques_max_ia.to_string()),
+            ("Affichage (F11)", if r.plein_ecran { "Plein ecran" } else { "Fenetre" }.to_string()),
         ];
         let (x, w) = (cx - 330.0, 660.0);
-        let mut y = 230.0;
+        let mut y = 205.0;
         for (k, (label, valeur)) in lignes.iter().enumerate() {
-            draw_rectangle(x, y, w, 56.0, Color::new(0.1, 0.11, 0.15, 0.9));
-            draw_text(label, x + 20.0, y + 36.0, 26.0, WHITE);
-            texte_centre(valeur, x + w - 200.0, y + 37.0, 26.0, C_JOUEUR);
-            let moins = bouton_taille(x + w - 130.0, y + 9.0, 50.0, 38.0, "-", false, 28.0);
-            let plus = bouton_taille(x + w - 70.0, y + 9.0, 50.0, 38.0, "+", false, 28.0);
+            draw_rectangle(x, y, w, 50.0, Color::new(0.1, 0.11, 0.15, 0.9));
+            draw_text(label, x + 20.0, y + 33.0, 26.0, WHITE);
+            texte_centre(valeur, x + w - 200.0, y + 34.0, 26.0, C_JOUEUR);
+            let moins = bouton_taille(x + w - 130.0, y + 6.0, 50.0, 38.0, "-", false, 28.0);
+            let plus = bouton_taille(x + w - 70.0, y + 6.0, 50.0, 38.0, "+", false, 28.0);
             let d: i32 = if plus { 1 } else if moins { -1 } else { 0 };
             if d != 0 {
                 let g = &mut self.reglages;
@@ -964,30 +967,52 @@ impl App {
                     1 => g.montagnes_pct = (g.montagnes_pct as i32 + 2 * d).max(0) as u32,
                     2 => g.taille = (g.taille as i32 + d).max(0) as usize,
                     3 => g.vitesse_ia = (g.vitesse_ia as i32 + d).max(0) as usize,
-                    _ => g.attaques_max_ia = (g.attaques_max_ia as i32 + d).max(1) as usize,
+                    4 => g.attaques_max_ia = (g.attaques_max_ia as i32 + d).max(1) as usize,
+                    _ => {
+                        g.plein_ecran = !g.plein_ecran;
+                        set_fullscreen(g.plein_ecran);
+                    }
                 }
                 self.reglages = self.reglages.clone().borne();
+                self.enregistrer_reglages(false);
             }
-            y += 68.0;
+            y += 58.0;
         }
-        texte_centre("Les reglages s'appliquent a la prochaine partie.", cx, y + 24.0, 20.0, LIGHTGRAY);
+        texte_centre("Enregistre automatiquement. La carte et les IA changent a la prochaine partie.", cx, y + 24.0, 20.0, LIGHTGRAY);
         let (bw, bh) = (300.0, 58.0);
         y += 60.0;
         if bouton_taille(cx - bw - 12.0, y, bw, bh, "Valeurs par defaut", false, 24.0) {
-            let nb_ia = self.reglages.nb_ia;
-            self.reglages = Reglages { nb_ia, ..Reglages::default() };
+            let (nb_ia, plein_ecran) = (self.reglages.nb_ia, self.reglages.plein_ecran);
+            self.reglages = Reglages { nb_ia, plein_ecran, ..Reglages::default() };
+            self.enregistrer_reglages(false);
         }
-        if bouton_taille(cx + 12.0, y, bw, bh, "Enregistrer et retour", true, 24.0) || is_key_pressed(KeyCode::Escape) {
-            match self.reglages.enregistrer() {
-                Ok(()) => self.msg("Reglages enregistres"),
-                Err(e) => self.msg(format!("Impossible d'enregistrer : {e}")),
-            }
+        if bouton_taille(cx + 12.0, y, bw, bh, "Retour", true, 24.0) || is_key_pressed(KeyCode::Escape) {
+            self.enregistrer_reglages(true);
             self.ecran = Ecran::Menu;
         }
     }
 
+    /// Enregistre les reglages dans config/reglages.toml (a chaque changement).
+    fn enregistrer_reglages(&mut self, annoncer: bool) {
+        match self.reglages.enregistrer() {
+            Ok(()) if annoncer => self.msg("Reglages enregistres"),
+            Ok(()) => {}
+            Err(e) => self.msg(format!("Impossible d'enregistrer : {e}")),
+        }
+    }
+
+    /// F11, partout : bascule plein ecran / fenetre et retient le choix.
+    fn basculer_plein_ecran(&mut self) {
+        self.reglages.plein_ecran = !self.reglages.plein_ecran;
+        set_fullscreen(self.reglages.plein_ecran);
+        self.enregistrer_reglages(false);
+    }
+
     /// Une image : entrees + logique + dessin de l'ecran courant.
     fn frame(&mut self) {
+        if is_key_pressed(KeyCode::F11) {
+            self.basculer_plein_ecran();
+        }
         match self.ecran {
             Ecran::Menu => self.ecran_menu(),
             Ecran::ChoixIa => self.ecran_choix_ia(),

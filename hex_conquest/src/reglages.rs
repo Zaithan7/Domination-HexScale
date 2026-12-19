@@ -18,11 +18,12 @@ pub struct Reglages {
     pub taille: usize,          // index dans TAILLES
     pub vitesse_ia: usize,      // index dans VITESSES_IA
     pub attaques_max_ia: usize, // 1 a 6
+    pub plein_ecran: bool,      // true = plein ecran, false = fenetre (F11 pour basculer)
 }
 
 impl Default for Reglages {
     fn default() -> Self {
-        Reglages { nb_ia: 1, villes_total: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 1, attaques_max_ia: 3 }
+        Reglages { nb_ia: 1, villes_total: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 1, attaques_max_ia: 3, plein_ecran: false }
     }
 }
 
@@ -42,6 +43,9 @@ impl Reglages {
     pub fn enregistrer(&self) -> Result<(), String> {
         let txt = toml::to_string(self).map_err(|e| e.to_string())?;
         let entete = "# Reglages du menu Settings (ecrit par le jeu)\n";
+        if let Some(dossier) = Self::chemin().parent() {
+            let _ = std::fs::create_dir_all(dossier);
+        }
         std::fs::write(Self::chemin(), format!("{entete}{txt}")).map_err(|e| e.to_string())
     }
 
@@ -88,6 +92,16 @@ mod tests {
             }
         }
     
+    }
+
+    #[test]
+    fn reglages_relus_identiques() {
+        let r = Reglages { plein_ecran: true, nb_ia: 5, villes_total: 30, ..Default::default() };
+        let txt = toml::to_string(&r).unwrap();
+        assert_eq!(toml::from_str::<Reglages>(&txt).unwrap(), r);
+        // un ancien fichier sans les nouvelles options se charge quand meme
+        let vieux: Reglages = toml::from_str("nb_ia = 3\nvilles_neutres = 20").unwrap();
+        assert_eq!((vieux.nb_ia, vieux.villes_total, vieux.plein_ecran), (3, 20, false));
     }
 
     #[test]
