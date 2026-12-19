@@ -10,7 +10,7 @@ use crate::jeu::{Jeu, Proprio};
 
 const FICHIER_FIN: &str = "mes_parties.csv";
 const FICHIER_SUIVI: &str = "mes_parties_suivi.csv";
-const ENTETE_FIN: &str = "date,partie,seed,nb_ia,echelle,nom_echelle,issue,temps_jeu_s,temps_reel_s,vitesse_moy,lieux_a_toi,lieux_total,niveau_commandant,attaque,defense,xp,recuperation,revenus,vitesse,chance,coffres,meilleure_rarete,soldats_recuperes,temps_jeu_total_s,temps_reel_total_s,coffres_achetes,objets_recycles,pieces";
+const ENTETE_FIN: &str = "date,partie,seed,nb_ia,echelle,nom_echelle,issue,temps_jeu_s,temps_reel_s,vitesse_moy,lieux_a_toi,lieux_total,niveau_commandant,attaque,defense,xp,recuperation,revenus,vitesse,chance,coffres,meilleure_rarete,soldats_recuperes,temps_jeu_total_s,temps_reel_total_s,coffres_achetes,objets_recycles,pieces,vitesse_ia,attaques_max_ia";
 const ENTETE_SUIVI: &str = "date,partie,echelle,temps_jeu_total_s,temps_jeu_echelle_s,temps_reel_echelle_s,lieux_a_toi,lieux_total,prod_or_s,niveau_commandant,coffres";
 
 pub struct Suivi {
@@ -79,7 +79,7 @@ impl Suivi {
         let stats: Vec<String> = STATS.iter().map(|s| jeu.stat(*s).to_string()).collect();
         let meilleure = jeu.commandant.equipement.iter().flatten().chain(jeu.commandant.inventaire.iter()).map(|o| o.rarete).max();
         format!(
-            "{},{},{},{},{},{},{},{:.0},{:.0},{:.2},{},{},{},{},{},{},{:.0},{:.0},{:.0},{},{},{}",
+            "{},{},{},{},{},{},{},{:.0},{:.0},{:.2},{},{},{},{},{},{},{:.0},{:.0},{:.0},{},{},{},{},{}",
             date_utc(maintenant()),
             self.partie,
             jeu.seed,
@@ -102,6 +102,8 @@ impl Suivi {
             jeu.commandant.coffres_achetes,
             jeu.commandant.recycles,
             jeu.commandant.pieces,
+            crate::reglages::VITESSES_IA.iter().find(|v| v.1 == jeu.cfg.ia.reflexion_s).map_or("autre", |v| v.0),
+            jeu.cfg.ia.attaques_max,
         )
     }
 
