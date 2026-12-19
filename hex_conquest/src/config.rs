@@ -96,9 +96,9 @@ pub struct JeuConfig {
     pub niveau_max_joueur: u32,
     #[serde(default = "dix")]
     pub niveau_max_ia: u32,
-    /// Niveaux perdus par une ville a chaque attaque ennemie (gagnee ou non), niveau 1 minimum.
-    #[serde(default = "trois")]
-    pub niveaux_perdus_par_attaque: u32,
+    /// Niveaux perdus par une ville quand elle est capturee (par n'importe qui), niveau 1 minimum.
+    #[serde(default = "trois", alias = "niveaux_perdus_par_attaque")]
+    pub niveaux_perdus_a_la_capture: u32,
 }
 
 fn un() -> u32 {

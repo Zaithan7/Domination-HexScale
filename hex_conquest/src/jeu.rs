@@ -423,20 +423,23 @@ impl Jeu {
                 self.verifier_elimination(k);
             }
         }
-        // Chaque attaque ennemie (gagnee ou perdue) abime la ville : -3 niveaux, niveau 1 minimum.
-        self.abimer(a.cible, level, a.proprio);
+        // Ville capturee (par le joueur ou une IA, IA contre IA comprise) : -3 niveaux, niveau 1 minimum.
+        // (les renforts sont sortis plus haut : si l'attaquant possede la ville, c'est une capture)
+        if self.villes[a.cible].proprio == a.proprio {
+            self.abimer(a.cible, level, a.proprio, def_proprio);
+        }
     }
 
-    /// La ville `i` (niveau `avant` au moment de l'attaque) perd `niveaux_perdus_par_attaque` niveaux.
-    fn abimer(&mut self, i: usize, avant: u32, attaquant: Proprio) {
-        let perte = self.cfg.jeu.niveaux_perdus_par_attaque;
+    /// La ville `i` vient d'etre capturee (niveau `avant`) : elle perd `niveaux_perdus_a_la_capture` niveaux.
+    fn abimer(&mut self, i: usize, avant: u32, attaquant: Proprio, ancien: Proprio) {
+        let perte = self.cfg.jeu.niveaux_perdus_a_la_capture;
         let apres = avant.saturating_sub(perte).max(1);
         if apres == avant {
             return;
         }
         self.villes[i].level = apres;
         // rapport seulement si le joueur est concerne (attaquant ou ville a lui)
-        if attaquant == Proprio::Joueur || self.villes[i].proprio == Proprio::Joueur {
+        if attaquant == Proprio::Joueur || ancien == Proprio::Joueur {
             let nom = self.villes[i].nom.clone();
             self.rapport(format!("{nom} est abimee : niveau {avant} -> {apres}"), Ton::Info);
         }
@@ -814,7 +817,7 @@ mod tests {
         j.villes[2].soldats = 1000.0; // defend comme 1100
         j.resoudre_arrivee(armee(2, 1100.0, 0.0));
         assert_eq!(j.villes[2].proprio, Proprio::Neutre, "egalite -> defense");
-        assert_eq!(j.villes[2].level, 7, "l'attaque fait perdre 3 niveaux");
+        assert_eq!(j.villes[2].level, 10, "attaque repoussee : la ville garde son niveau");
         j.villes[2].level = 10;
         j.villes[2].soldats = 1000.0;
         j.resoudre_arrivee(armee(2, 1200.0, 0.0));
@@ -824,12 +827,22 @@ mod tests {
     }
 
     #[test]
-    fn attaque_fait_perdre_3_niveaux_min_1() {
+    fn capture_fait_perdre_3_niveaux_min_1() {
         let mut j = jeu_test();
         j.villes[2].level = 2;
-        j.villes[2].soldats = 1e6;
-        j.resoudre_arrivee(armee(2, 10.0, 0.0));
+        j.villes[2].soldats = 10.0;
+        j.resoudre_arrivee(armee(2, 1000.0, 0.0));
+        assert_eq!(j.villes[2].proprio, Proprio::Joueur);
         assert_eq!(j.villes[2].level, 1, "jamais sous le niveau 1");
+        // IA contre IA : la ville capturee perd aussi 3 niveaux
+        let mut j = Jeu::nouveau(j.cfg.clone(), 3);
+        j.villes[2].proprio = Proprio::Ia(1);
+        j.villes[2].level = 8;
+        j.villes[2].soldats = 10.0;
+        let mut a = armee(2, 1000.0, 0.0);
+        a.proprio = Proprio::Ia(0);
+        j.resoudre_arrivee(a);
+        assert_eq!((j.villes[2].proprio, j.villes[2].level), (Proprio::Ia(0), 5));
         // un renfort n'abime pas la ville
         j.villes[0].level = 9;
         j.resoudre_arrivee(armee(0, 10.0, 0.0));
