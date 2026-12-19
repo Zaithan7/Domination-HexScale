@@ -8,6 +8,7 @@ mod carte;
 mod config;
 mod continent;
 mod couleurs;
+mod donnees;
 mod echelle;
 mod espace;
 mod ia;
