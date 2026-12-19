@@ -5,19 +5,18 @@ use crate::alea::Alea;
 use crate::archipel::Archipel;
 use crate::carte::{Carte, Case};
 use crate::config::Config;
+use crate::couleurs::{couleurs_ia, PALETTE};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Proprio {
     Joueur,
-    Ia(usize), // numero de l'IA (0 a 9) : 0 bleue, 1 rouge, 2 violette, 3 rose...
+    Ia(usize), // numero de l'IA (0 a 9) ; sa couleur est dans Jeu::couleurs_ia
     Neutre,
 }
 
 pub const MAX_IA: usize = 10;
 /// Nombres d'IA proposes dans le menu "Jouer".
 pub const CHOIX_IA: [usize; 4] = [1, 3, 5, 10];
-pub const NOMS_IA: [&str; MAX_IA] =
-    ["bleue", "rouge", "violette", "rose", "cyan", "jaune", "blanche", "marron", "lime", "bordeaux"];
 
 impl Proprio {
     #[allow(dead_code)]
@@ -26,9 +25,12 @@ impl Proprio {
     }
 }
 
-/// "IA bleue", "IA rouge"...
-pub fn nom_ia(id: usize) -> String {
-    format!("IA {}", NOMS_IA.get(id).unwrap_or(&"?"))
+/// "IA rouge", "IA jaune"... selon les couleurs donnees aux IA (voir `couleurs.rs`).
+pub fn nom_couleur_ia(couleurs_ia: &[usize], id: usize) -> String {
+    match couleurs_ia.get(id) {
+        Some(&c) => format!("IA {}", PALETTE[c].nom_ia),
+        None => format!("IA {}", id + 1),
+    }
 }
 
 pub struct Ville {
@@ -135,6 +137,10 @@ pub struct Jeu {
     pub attaque_min_ia: f64,
     /// Some(..) quand on a dezoome sur l'archipel (les armees passent par les ponts).
     pub archipel: Option<Archipel>,
+    /// Couleur de nation du joueur (index dans `couleurs::PALETTE`).
+    pub couleur_joueur: usize,
+    /// Couleur de chaque IA : jamais celle du joueur, les plus differentes d'abord.
+    pub couleurs_ia: Vec<usize>,
 }
 
 pub(crate) const NOMS: [&str; 40] = [
@@ -146,14 +152,23 @@ pub(crate) const NOMS: [&str; 40] = [
 ];
 
 impl Jeu {
-    /// Nouvelle partie contre `nb_ia` IA (0 a 4), qui s'attaquent aussi entre elles.
+    /// Nouvelle partie (joueur en bleu royal), voir `nouveau_avec_couleur`.
+    #[allow(dead_code)] // utilise par les tests
     pub fn nouveau(cfg: Config, nb_ia: usize) -> Jeu {
+        Jeu::nouveau_avec_couleur(cfg, nb_ia, 0)
+    }
+
+    /// Nouvelle partie contre `nb_ia` IA (0 a 10), qui s'attaquent aussi entre elles.
+    /// `couleur` = couleur de nation du joueur ; les IA prennent des couleurs differentes.
+    pub fn nouveau_avec_couleur(cfg: Config, nb_ia: usize, couleur: usize) -> Jeu {
         let (mut alea, seed) = if cfg.carte.seed != 0 {
             (Alea::new(cfg.carte.seed), cfg.carte.seed)
         } else {
             Alea::depuis_horloge()
         };
         let nb_ia = if cfg.ia.active { nb_ia.min(MAX_IA) } else { 0 };
+        let couleur = couleur.min(PALETTE.len() - 1);
+        let couleurs = couleurs_ia(couleur, nb_ia);
         // villes_total au total : toi + les IA + le reste en neutres (au moins 1 neutre)
         let nb_villes = cfg.jeu.villes_total.max(nb_ia + 2);
 
@@ -204,7 +219,7 @@ impl Jeu {
                     }
                 } else if i <= nb_ia {
                     Ville {
-                        nom: format!("{nom} ({})", nom_ia(i - 1)),
+                        nom: format!("{nom} ({})", nom_couleur_ia(&couleurs, i - 1)),
                         case,
                         proprio: Proprio::Ia(i - 1),
                         level: 1,
@@ -244,8 +259,15 @@ impl Jeu {
                 attaque_min_ia,
                 mult: 1.0,
                 archipel: None,
+                couleur_joueur: couleur,
+                couleurs_ia: couleurs,
             };
         }
+    }
+
+    /// "IA rouge", "IA jaune"...
+    pub fn nom_ia(&self, id: usize) -> String {
+        nom_couleur_ia(&self.couleurs_ia, id)
     }
 
     pub fn dt_tick(&self) -> f64 {
@@ -346,14 +368,14 @@ impl Jeu {
                     self.gagner_xp(tues_def * xp_soldat + xp_conquete * level as f64);
                 }
                 (Proprio::Ia(k), Proprio::Joueur) => {
-                    let txt = format!("L'{} a pris ta ville {nom} ({} att vs {} def)", nom_ia(k).to_uppercase(), attaque as i64, defense as i64);
+                    let txt = format!("L'{} a pris ta ville {nom} ({} att vs {} def)", self.nom_ia(k).to_uppercase(), attaque as i64, defense as i64);
                     self.rapport(txt, Ton::Mauvais);
                     self.gagner_xp((a.soldats - survivants) * xp_soldat);
                 }
                 (Proprio::Ia(k), Proprio::Ia(m)) => {
-                    self.rapport(format!("L'{} a pris {nom} a l'{}", nom_ia(k), nom_ia(m)), Ton::Info);
+                    self.rapport(format!("L'{} a pris {nom} a l'{}", self.nom_ia(k), self.nom_ia(m)), Ton::Info);
                 }
-                (Proprio::Ia(k), _) => self.rapport(format!("L'{} a pris {nom} (neutre)", nom_ia(k)), Ton::Info),
+                (Proprio::Ia(k), _) => self.rapport(format!("L'{} a pris {nom} (neutre)", self.nom_ia(k)), Ton::Info),
                 (Proprio::Neutre, _) => {}
             }
             if let Proprio::Ia(m) = def_proprio {
@@ -379,7 +401,7 @@ impl Jeu {
                     self.gagner_xp(pertes_def * xp_soldat);
                 }
                 (Proprio::Ia(k), Proprio::Joueur) => {
-                    self.rapport(format!("{nom} a repousse l'{} ({} att vs {} def)", nom_ia(k), attaque as i64, defense as i64), Ton::Bon);
+                    self.rapport(format!("{nom} a repousse l'{} ({} att vs {} def)", self.nom_ia(k), attaque as i64, defense as i64), Ton::Bon);
                     self.gagner_xp(a.soldats * xp_soldat);
                 }
                 _ => {}
@@ -416,7 +438,7 @@ impl Jeu {
         let p = Proprio::Ia(id);
         if self.nb_villes(p) == 0 && !self.armees.iter().any(|a| a.proprio == p) {
             self.ia_eliminees[id] = true;
-            self.rapport(format!("L'{} est eliminee !", nom_ia(id).to_uppercase()), Ton::Bon);
+            self.rapport(format!("L'{} est eliminee !", self.nom_ia(id).to_uppercase()), Ton::Bon);
         }
     }
 

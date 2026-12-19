@@ -6,13 +6,15 @@ mod alea;
 mod archipel;
 mod carte;
 mod config;
+mod couleurs;
 mod ia;
 mod jeu;
 mod reglages;
 
 use carte::{Case, Terrain};
 use config::Config;
-use jeu::{nom_ia, Branche, Jeu, Proprio, Ton, CHOIX_IA, MAX_IA};
+use couleurs::{couleurs_ia, PALETTE};
+use jeu::{nom_couleur_ia, Branche, Jeu, Proprio, Ton, CHOIX_IA};
 use reglages::{Reglages, TAILLES, VITESSES_IA};
 use macroquad::prelude::*;
 
@@ -21,22 +23,11 @@ const BARRE_H: f32 = 36.0;
 
 const C_OCEAN: Color = Color::new(0.09, 0.20, 0.42, 1.0);
 const C_OCEAN_BORD: Color = Color::new(0.07, 0.16, 0.35, 1.0);
-/// Couleurs des IA : bleue, rouge, violette, rose, cyan, jaune, blanche, marron, lime, bordeaux.
-const C_IAS: [Color; MAX_IA] = [
-    Color::new(0.30, 0.68, 1.0, 1.0),
-    Color::new(0.92, 0.25, 0.25, 1.0),
-    Color::new(0.68, 0.40, 0.98, 1.0),
-    Color::new(1.0, 0.45, 0.78, 1.0),
-    Color::new(0.20, 0.92, 0.92, 1.0),
-    Color::new(1.0, 0.90, 0.20, 1.0),
-    Color::new(0.96, 0.96, 0.96, 1.0),
-    Color::new(0.62, 0.42, 0.25, 1.0),
-    Color::new(0.65, 1.0, 0.30, 1.0),
-    Color::new(0.60, 0.10, 0.25, 1.0),
-];
 const C_PLAINE: Color = Color::new(0.36, 0.66, 0.30, 1.0);
 const C_PLAINE_BORD: Color = Color::new(0.28, 0.54, 0.23, 1.0);
-const C_JOUEUR: Color = Color::new(0.95, 0.55, 0.12, 1.0);
+/// Couleur d'accent de l'interface (titres, boutons actifs). La couleur du joueur, elle, se choisit.
+const C_ACCENT: Color = Color::new(0.95, 0.55, 0.12, 1.0);
+const C_DEFAITE: Color = Color::new(0.92, 0.25, 0.25, 1.0);
 const C_MONTAGNE: Color = Color::new(0.55, 0.55, 0.57, 1.0);
 const C_MONTAGNE_BORD: Color = Color::new(0.42, 0.42, 0.44, 1.0);
 const VITESSES: [f64; 4] = [1.0, 2.0, 3.0, 5.0];
@@ -103,8 +94,8 @@ struct Etat {
 }
 
 impl Etat {
-    fn nouveau(cfg: Config, infos_config: String, nb_ia: usize) -> Etat {
-        let jeu = Jeu::nouveau(cfg, nb_ia);
+    fn nouveau(cfg: Config, infos_config: String, nb_ia: usize, couleur: usize) -> Etat {
+        let jeu = Jeu::nouveau_avec_couleur(cfg, nb_ia, couleur);
         let mut e = Etat {
             jeu,
             cam: Camera2 { zoom: 1.0, offset: Vec2::ZERO },
@@ -225,8 +216,9 @@ impl Etat {
         }
         if is_key_pressed(KeyCode::N) {
             let (mut cfg, infos) = Config::charger();
-            Reglages::charger().appliquer(&mut cfg);
-            *self = Etat::nouveau(cfg, infos, self.jeu.nb_ia);
+            let r = Reglages::charger();
+            r.appliquer(&mut cfg);
+            *self = Etat::nouveau(cfg, infos, self.jeu.nb_ia, r.couleur_nation);
             self.msg("Nouvelle ile generee");
             return;
         }
@@ -294,9 +286,9 @@ impl Etat {
                     if self.jeu.villes[v].proprio == Proprio::Joueur {
                         self.ui.selection = Some(v);
                     } else if self.jeu.est_archipel() {
-                        self.msg("Selectionne d'abord une de tes iles (orange)");
+                        self.msg("Selectionne d'abord une de tes iles (ta couleur)");
                     } else {
-                        self.msg("Selectionne d'abord une de tes villes (orange)");
+                        self.msg("Selectionne d'abord une de tes villes (ta couleur)");
                     }
                 }
                 (_, None) => self.ui.selection = None,
@@ -449,7 +441,7 @@ impl Etat {
             let spc = a.sec_par_case;
             let seg = ((a.temps / spc).floor() as usize).min(a.chemin.len().saturating_sub(2));
             let frac = ((a.temps - seg as f64 * spc) / spc).clamp(0.0, 1.0) as f32;
-            let col_a = couleur(a.proprio);
+            let col_a = couleur(&self.jeu, a.proprio);
             self.dessiner_chemin(&a.chemin, seg, Color::new(col_a.r, col_a.g, col_a.b, 0.45), 2.0);
             let (x0, y0) = a.chemin[seg].centre(t);
             let (x1, y1) = a.chemin.get(seg + 1).copied().unwrap_or(a.chemin[seg]).centre(t);
@@ -463,7 +455,7 @@ impl Etat {
         for (i, v) in self.jeu.villes.iter().enumerate() {
             let (x, y) = v.case.centre(t);
             let p = self.cam.vers_ecran(x, y);
-            let col = couleur(v.proprio);
+            let col = couleur(&self.jeu, v.proprio);
             let rv = (r * 0.8).max(11.0);
             // la ville occupe tout son hexagone (case infranchissable pour les armees)
             draw_poly(p.x, p.y, 6, r, 30.0, Color::new(col.r * 0.55, col.g * 0.55, col.b * 0.55, 1.0));
@@ -528,8 +520,9 @@ impl Etat {
         let mut x = 12.0 + measure_text(&txt, None, 19, 1.0).width + 26.0;
         for id in 0..j.nb_ia {
             let t = if j.ia_eliminees[id] { "X".to_string() } else { j.nb_villes(Proprio::Ia(id)).to_string() };
-            draw_circle(x + 6.0, 18.0, 7.0, C_IAS[id]);
-            draw_text(&t, x + 17.0, 24.0, 19.0, C_IAS[id]);
+            let c = couleur(j, Proprio::Ia(id));
+            draw_circle(x + 6.0, 18.0, 7.0, c);
+            draw_text(&t, x + 17.0, 24.0, 19.0, c);
             x += 17.0 + measure_text(&t, None, 19, 1.0).width + 10.0;
         }
     }
@@ -544,7 +537,7 @@ impl Etat {
             *y += taille + 4.0;
         };
 
-        ligne("DOMINATION HEXSCALE", &mut y, 24.0, C_JOUEUR);
+        ligne("DOMINATION HEXSCALE", &mut y, 24.0, C_ACCENT);
         let echelle = if self.jeu.est_archipel() {
             format!("Echelle 2 : archipel (x{})", fmt_n(self.jeu.mult))
         } else {
@@ -559,7 +552,7 @@ impl Etat {
             let s = self.jeu.cfg.niveau(v.level);
             let proprio = match v.proprio {
                 Proprio::Joueur => "Toi".to_string(),
-                Proprio::Ia(id) => nom_ia(id),
+                Proprio::Ia(id) => self.jeu.nom_ia(id),
                 Proprio::Neutre => "Neutre".to_string(),
             };
             ligne(&v.nom, &mut y, 22.0, WHITE);
@@ -719,12 +712,12 @@ impl Etat {
             let cy = screen_height() / 2.0;
             if self.jeu.est_archipel() {
                 draw_rectangle(cx - 300.0, cy - 60.0, 600.0, 120.0, C_UI);
-                texte_centre("L'ARCHIPEL EST A TOI !", cx, cy - 15.0, 40.0, C_JOUEUR);
+                texte_centre("L'ARCHIPEL EST A TOI !", cx, cy - 15.0, 40.0, C_ACCENT);
                 texte_centre("Prochaine echelle : le continent (bientot)", cx, cy + 18.0, 20.0, YELLOW);
                 texte_centre(&format!("Temps : {}  -  N : rejouer   M : menu", format_temps(self.jeu.temps_total)), cx, cy + 45.0, 20.0, WHITE);
             } else {
                 draw_rectangle(cx - 300.0, cy - 60.0, 600.0, 120.0, C_UI);
-                texte_centre("L'ILE EST A TOI !", cx, cy - 15.0, 40.0, C_JOUEUR);
+                texte_centre("L'ILE EST A TOI !", cx, cy - 15.0, 40.0, C_ACCENT);
                 texte_centre("ENTREE : dezoomer vers l'archipel", cx, cy + 18.0, 24.0, YELLOW);
                 texte_centre(&format!("Temps : {}  -  N : rejouer   M : menu", format_temps(self.jeu.temps_total)), cx, cy + 45.0, 20.0, WHITE);
             }
@@ -732,16 +725,23 @@ impl Etat {
             let cx = (screen_width() - PANNEAU_L) / 2.0;
             let cy = screen_height() / 2.0;
             draw_rectangle(cx - 260.0, cy - 50.0, 520.0, 100.0, C_UI);
-            texte_centre("TU AS PERDU", cx, cy - 5.0, 40.0, C_IAS[1]);
+            texte_centre("TU AS PERDU", cx, cy - 5.0, 40.0, C_DEFAITE);
             texte_centre("N : rejouer   M : menu", cx, cy + 30.0, 20.0, WHITE);
         }
     }
 }
 
-fn couleur(p: Proprio) -> Color {
+/// Couleur d'une teinte de la palette des nations.
+fn teinte(i: usize) -> Color {
+    let [r, g, b] = PALETTE[i.min(PALETTE.len() - 1)].rgb;
+    Color::new(r, g, b, 1.0)
+}
+
+/// Couleur de nation d'un proprietaire (joueur : choisie dans Settings ; IA : differente du joueur).
+fn couleur(j: &Jeu, p: Proprio) -> Color {
     match p {
-        Proprio::Joueur => C_JOUEUR,
-        Proprio::Ia(id) => C_IAS[id % MAX_IA],
+        Proprio::Joueur => teinte(j.couleur_joueur),
+        Proprio::Ia(id) => j.couleurs_ia.get(id).map(|&c| teinte(c)).unwrap_or(C_NEUTRE),
         Proprio::Neutre => C_NEUTRE,
     }
 }
@@ -760,7 +760,7 @@ fn bouton_taille(x: f32, y: f32, w: f32, h: f32, txt: &str, actif: bool, taille:
     let m = Vec2::from(mouse_position());
     let survol = m.x >= x && m.x <= x + w && m.y >= y && m.y <= y + h;
     let fond = if actif {
-        C_JOUEUR
+        C_ACCENT
     } else if survol {
         Color::new(0.3, 0.32, 0.38, 1.0)
     } else {
@@ -841,7 +841,7 @@ impl App {
         let (mut cfg, infos) = Config::charger();
         self.reglages.appliquer(&mut cfg);
         let _ = self.reglages.enregistrer(); // retient le nombre d'IA choisi
-        self.partie = Some(Etat::nouveau(cfg, infos, self.reglages.nb_ia));
+        self.partie = Some(Etat::nouveau(cfg, infos, self.reglages.nb_ia, self.reglages.couleur_nation));
         self.ecran = Ecran::Jeu;
     }
 
@@ -855,7 +855,7 @@ impl App {
     }
 
     fn titre(&self, txt: &str, y: f32) {
-        texte_centre(txt, screen_width() / 2.0, y, 72.0, C_JOUEUR);
+        texte_centre(txt, screen_width() / 2.0, y, 72.0, C_ACCENT);
     }
 
     fn afficher_message(&self) {
@@ -914,11 +914,13 @@ impl App {
         let larg = (1200.0 / n as f32).min(170.0);
         let taille_nom = if n > 5 { 17.0 } else { 22.0 };
         let x0 = cx - n as f32 * larg / 2.0;
+        let couleurs = couleurs_ia(self.reglages.couleur_nation, n);
         for id in 0..n {
             let x = x0 + id as f32 * larg + larg / 2.0;
+            let c = teinte(couleurs[id]);
             draw_circle(x, 450.0, 22.0, Color::new(0.1, 0.1, 0.1, 1.0));
-            draw_circle(x, 450.0, 19.0, C_IAS[id]);
-            texte_centre(&nom_ia(id), x, 495.0, taille_nom, C_IAS[id]);
+            draw_circle(x, 450.0, 19.0, c);
+            texte_centre(&nom_couleur_ia(&couleurs, id), x, 495.0, taille_nom, c);
         }
         texte_centre("Chacun pour soi : les IA t'attaquent ET s'attaquent entre elles.", cx, 550.0, 22.0, LIGHTGRAY);
         let (tl, _, _) = TAILLES[self.reglages.taille];
@@ -941,22 +943,24 @@ impl App {
     fn ecran_reglages(&mut self) {
         self.fond();
         let cx = screen_width() / 2.0;
-        self.titre("SETTINGS", 160.0);
+        self.titre("SETTINGS", 140.0);
         let r = self.reglages.clone();
-        let lignes: [(&str, String); 6] = [
+        let lignes: [(&str, String); 7] = [
             ("Villes sur l'ile", r.villes_total.to_string()),
             ("Montagnes", format!("{} %", r.montagnes_pct)),
             ("Taille de l'ile", TAILLES[r.taille].0.to_string()),
             ("Vitesse des IA", VITESSES_IA[r.vitesse_ia].0.to_string()),
             ("Attaques max par IA", r.attaques_max_ia.to_string()),
             ("Affichage (F11)", if r.plein_ecran { "Plein ecran" } else { "Fenetre" }.to_string()),
+            ("Couleur de ta nation", PALETTE[r.couleur_nation].nom.to_string()),
         ];
         let (x, w) = (cx - 330.0, 660.0);
-        let mut y = 205.0;
+        let mut y = 190.0;
         for (k, (label, valeur)) in lignes.iter().enumerate() {
             draw_rectangle(x, y, w, 50.0, Color::new(0.1, 0.11, 0.15, 0.9));
             draw_text(label, x + 20.0, y + 33.0, 26.0, WHITE);
-            texte_centre(valeur, x + w - 200.0, y + 34.0, 26.0, C_JOUEUR);
+            let col_valeur = if k == 6 { teinte(r.couleur_nation) } else { C_ACCENT };
+            texte_centre(valeur, x + w - 200.0, y + 34.0, 26.0, col_valeur);
             let moins = bouton_taille(x + w - 130.0, y + 6.0, 50.0, 38.0, "-", false, 28.0);
             let plus = bouton_taille(x + w - 70.0, y + 6.0, 50.0, 38.0, "+", false, 28.0);
             let d: i32 = if plus { 1 } else if moins { -1 } else { 0 };
@@ -968,6 +972,7 @@ impl App {
                     2 => g.taille = (g.taille as i32 + d).max(0) as usize,
                     3 => g.vitesse_ia = (g.vitesse_ia as i32 + d).max(0) as usize,
                     4 => g.attaques_max_ia = (g.attaques_max_ia as i32 + d).max(1) as usize,
+                    6 => g.couleur_nation = (g.couleur_nation as i32 + d).rem_euclid(PALETTE.len() as i32) as usize,
                     _ => {
                         g.plein_ecran = !g.plein_ecran;
                         set_fullscreen(g.plein_ecran);
@@ -976,7 +981,7 @@ impl App {
                 self.reglages = self.reglages.clone().borne();
                 self.enregistrer_reglages(false);
             }
-            y += 58.0;
+            y += 56.0;
         }
         texte_centre("Enregistre automatiquement. La carte et les IA changent a la prochaine partie.", cx, y + 24.0, 20.0, LIGHTGRAY);
         let (bw, bh) = (300.0, 58.0);
@@ -1053,7 +1058,7 @@ async fn main() {
             "archipel" => {
                 let (mut cfg, infos) = Config::charger();
                 app.reglages.appliquer(&mut cfg);
-                let mut etat = Etat::nouveau(cfg, infos, 10);
+                let mut etat = Etat::nouveau(cfg, infos, 10, app.reglages.couleur_nation);
                 etat.prendre_toute_l_ile();
                 etat.dezoomer();
                 app.partie = Some(etat);
@@ -1062,7 +1067,7 @@ async fn main() {
             _ => {
                 let (mut cfg, infos) = Config::charger();
                 app.reglages.appliquer(&mut cfg);
-                app.partie = Some(Etat::nouveau(cfg, infos, 10));
+                app.partie = Some(Etat::nouveau(cfg, infos, 10, app.reglages.couleur_nation));
                 app.ecran = Ecran::Jeu;
             }
         }

@@ -19,11 +19,12 @@ pub struct Reglages {
     pub vitesse_ia: usize,      // index dans VITESSES_IA
     pub attaques_max_ia: usize, // 1 a 6
     pub plein_ecran: bool,      // true = plein ecran, false = fenetre (F11 pour basculer)
+    pub couleur_nation: usize,  // couleur du joueur, index dans couleurs::PALETTE (0 = bleu royal)
 }
 
 impl Default for Reglages {
     fn default() -> Self {
-        Reglages { nb_ia: 1, villes_total: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 1, attaques_max_ia: 3, plein_ecran: false }
+        Reglages { nb_ia: 1, villes_total: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 1, attaques_max_ia: 3, plein_ecran: false, couleur_nation: 0 }
     }
 }
 
@@ -59,6 +60,7 @@ impl Reglages {
         self.taille = self.taille.min(TAILLES.len() - 1);
         self.vitesse_ia = self.vitesse_ia.min(VITESSES_IA.len() - 1);
         self.attaques_max_ia = self.attaques_max_ia.clamp(1, 6);
+        self.couleur_nation = self.couleur_nation.min(crate::couleurs::PALETTE.len() - 1);
         self
     }
 

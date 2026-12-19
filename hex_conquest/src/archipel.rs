@@ -16,7 +16,7 @@ use std::collections::BinaryHeap;
 use crate::alea::Alea;
 use crate::carte::{Carte, Case, Terrain};
 use crate::config::ArchipelConfig;
-use crate::jeu::{nom_ia, Jeu, Proprio, Ton, Ville, NOMS};
+use crate::jeu::{Jeu, Proprio, Ton, Ville, NOMS};
 
 /// Un pont entre deux iles (index dans `Jeu::villes`).
 pub struct Pont {
@@ -342,7 +342,7 @@ impl Jeu {
                 if i == 0 {
                     Ville { nom: format!("Ile {nom} (capitale)"), case, proprio: Proprio::Joueur, level: depart, soldats: self.cfg.jeu.soldats_depart * mult }
                 } else if i <= nb_ia {
-                    Ville { nom: format!("Ile {nom} ({})", nom_ia(i - 1)), case, proprio: Proprio::Ia(i - 1), level: 1, soldats: self.cfg.ia.soldats_depart * mult }
+                    Ville { nom: format!("Ile {nom} ({})", self.nom_ia(i - 1)), case, proprio: Proprio::Ia(i - 1), level: 1, soldats: self.cfg.ia.soldats_depart * mult }
                 } else {
                     Ville { nom: format!("Ile {nom}"), case, proprio: Proprio::Neutre, level: niv_neutre, soldats: self.cfg.niveau(niv_neutre).soldats_neutre * mult }
                 }
