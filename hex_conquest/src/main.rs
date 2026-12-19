@@ -1032,9 +1032,11 @@ impl App {
             }
             y += 56.0;
         }
+        self.charte_graphique(cx, y + 50.0);
+        y += 150.0;
         texte_centre("Enregistre automatiquement. La carte et les IA changent a la prochaine partie.", cx, y + 24.0, 20.0, LIGHTGRAY);
         let (bw, bh) = (300.0, 58.0);
-        y += 60.0;
+        y += 50.0;
         if bouton_taille(cx - bw - 12.0, y, bw, bh, "Valeurs par defaut", false, 24.0) {
             let (nb_ia, plein_ecran) = (self.reglages.nb_ia, self.reglages.plein_ecran);
             self.reglages = Reglages { nb_ia, plein_ecran, ..Reglages::default() };
@@ -1043,6 +1045,33 @@ impl App {
         if bouton_taille(cx + 12.0, y, bw, bh, "Retour", true, 24.0) || is_key_pressed(KeyCode::Escape) {
             self.enregistrer_reglages(true);
             self.ecran = Ecran::Menu;
+        }
+    }
+
+    /// Charte graphique : la couleur de nation choisie, de 0 % a 100 % de transparence
+    /// (de 10 en 10), posee sur une plaine comme en jeu. Le 50 % entoure est celui du jeu.
+    fn charte_graphique(&self, cx: f32, y: f32) {
+        let col = teinte(self.reglages.couleur_nation);
+        texte_centre(
+            &format!("Charte : {} de 0 % a 100 % de transparence (en jeu : 50 %)", PALETTE[self.reglages.couleur_nation].nom),
+            cx,
+            y - 22.0,
+            20.0,
+            WHITE,
+        );
+        let r = 26.0;
+        let pas = r * 3f32.sqrt() + 6.0;
+        let n = 11;
+        let x0 = cx - pas * (n - 1) as f32 / 2.0;
+        for k in 0..n {
+            let transparence = k as f32 * 0.1;
+            let (x, yc) = (x0 + k as f32 * pas, y + r);
+            draw_poly(x, yc, 6, r, 30.0, C_PLAINE);
+            draw_poly(x, yc, 6, r, 30.0, Color::new(col.r, col.g, col.b, 1.0 - transparence));
+            let en_jeu = (transparence - (1.0 - OPACITE_NATION)).abs() < 1e-3;
+            let (bord, ep) = if en_jeu { (WHITE, 3.0) } else { (C_PLAINE_BORD, 1.5) };
+            draw_poly_lines(x, yc, 6, r, 30.0, ep, bord);
+            texte_centre(&format!("{}%", k * 10), x, yc + r + 20.0, 17.0, if en_jeu { WHITE } else { LIGHTGRAY });
         }
     }
 
