@@ -22,11 +22,12 @@ pub struct Reglages {
     pub plein_ecran: bool,      // true = plein ecran, false = fenetre (F11 pour basculer)
     pub couleur_nation: usize,  // couleur du joueur, index dans couleurs::PALETTE (0 = bleu royal)
     pub transparence_nation: u32, // transparence du calque de nation en % (0 a 100, de 10 en 10)
+    pub volume: u32,              // volume des sons en % (0 = muet, de 10 en 10)
 }
 
 impl Default for Reglages {
     fn default() -> Self {
-        Reglages { nb_ia: 1, villes_total: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 1, attaques_max_ia: 3, plein_ecran: false, couleur_nation: 0, transparence_nation: 50 }
+        Reglages { nb_ia: 1, villes_total: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 1, attaques_max_ia: 3, plein_ecran: false, couleur_nation: 0, transparence_nation: 50, volume: 60 }
     }
 }
 
@@ -64,6 +65,7 @@ impl Reglages {
         self.attaques_max_ia = self.attaques_max_ia.clamp(1, 6);
         self.couleur_nation = self.couleur_nation.min(crate::couleurs::PALETTE.len() - 1);
         self.transparence_nation = (self.transparence_nation.min(100) + 5) / 10 * 10;
+        self.volume = (self.volume.min(100) + 5) / 10 * 10;
         self
     }
 

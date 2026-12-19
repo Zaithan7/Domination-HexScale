@@ -14,12 +14,14 @@ mod ia;
 mod jeu;
 mod reglages;
 mod reseau;
+mod son;
 
 use carte::{Case, Terrain};
 use config::Config;
 use couleurs::{couleurs_ia, PALETTE};
 use echelle::Echelle;
-use jeu::{nom_couleur_ia, Branche, Jeu, Proprio, Ton, CHOIX_IA};
+use jeu::{nom_couleur_ia, Branche, Evenement, Jeu, Proprio, Ton, CHOIX_IA};
+use son::Son;
 use reglages::{Reglages, TAILLES, VITESSES_IA};
 use macroquad::prelude::*;
 
@@ -102,6 +104,8 @@ struct Etat {
     ui: Ui,
     accu: f64,
     anim: Option<Anim>,
+    /// son de victoire / defaite deja joue pour cette carte
+    fin_sonnee: bool,
 }
 
 impl Etat {
@@ -127,6 +131,7 @@ impl Etat {
             },
             accu: 0.0,
             anim: None,
+            fin_sonnee: false,
         };
         e.cadrer();
         e.ui.selection = Some(0);
@@ -295,6 +300,7 @@ impl Etat {
                 }
                 (_, Some(v)) => {
                     if self.jeu.villes[v].proprio == Proprio::Joueur {
+                        son::jouer(Son::Clic);
                         self.ui.selection = Some(v);
                     } else {
                         let m = format!("Selectionne d'abord {} (ta couleur)", self.jeu.echelle.un_des_tiens());
@@ -322,7 +328,10 @@ impl Etat {
     /// Passage a l'echelle suivante, avec l'animation de dezoom.
     fn dezoomer(&mut self) {
         let suivante = match self.jeu.passer_echelle_suivante() {
-            Ok(e) => e,
+            Ok(e) => {
+                son::jouer(Son::Dezoom);
+                e
+            }
             Err(e) => {
                 self.msg(e);
                 return;
@@ -408,6 +417,28 @@ impl Etat {
             self.accu -= dt;
             n += 1;
         }
+    }
+
+    /// Joue les sons de ce qui vient de se passer.
+    fn sonoriser(&mut self) {
+        let espace = self.jeu.echelle.spatiale();
+        for ev in std::mem::take(&mut self.jeu.evenements) {
+            son::jouer(match ev {
+                Evenement::Envoi if espace => Son::EnvoiEspace,
+                Evenement::Envoi => Son::Envoi,
+                Evenement::Combat if espace => Son::CombatEspace,
+                Evenement::Combat => Son::Combat,
+                Evenement::Capture => Son::Capture,
+                Evenement::Perte => Son::Perte,
+                Evenement::Amelioration => Son::Amelioration,
+                Evenement::Point => Son::Point,
+            });
+        }
+        let fin = self.jeu.gagne() || self.jeu.perdu();
+        if fin && !self.fin_sonnee {
+            son::jouer(if self.jeu.gagne() { Son::Victoire } else { Son::Defaite });
+        }
+        self.fin_sonnee = fin;
     }
 
     // ------------------------------------------------------------------- dessin
@@ -926,7 +957,11 @@ fn bouton_taille(x: f32, y: f32, w: f32, h: f32, txt: &str, actif: bool, taille:
     draw_rectangle(x, y, w, h, fond);
     draw_rectangle_lines(x, y, w, h, 1.5, Color::new(0.5, 0.5, 0.55, 1.0));
     texte_centre(txt, x + w / 2.0, y + h / 2.0 + taille / 3.0, taille, if actif { BLACK } else { WHITE });
-    survol && is_mouse_button_pressed(MouseButton::Left)
+    let clic = survol && is_mouse_button_pressed(MouseButton::Left);
+    if clic {
+        son::jouer(Son::Clic);
+    }
+    clic
 }
 
 /// Nombres lisibles : 950, 12.5k, 3.2M.
@@ -1173,7 +1208,7 @@ impl App {
         let cx = screen_width() / 2.0;
         self.titre("SETTINGS", 140.0);
         let r = self.reglages.clone();
-        let lignes: [(&str, String); 7] = [
+        let lignes: [(&str, String); 8] = [
             ("Villes sur l'ile", r.villes_total.to_string()),
             ("Montagnes", format!("{} %", r.montagnes_pct)),
             ("Taille de l'ile", TAILLES[r.taille].0.to_string()),
@@ -1181,16 +1216,17 @@ impl App {
             ("Attaques max par IA", r.attaques_max_ia.to_string()),
             ("Affichage (F11)", if r.plein_ecran { "Plein ecran" } else { "Fenetre" }.to_string()),
             ("Couleur de ta nation", PALETTE[r.couleur_nation].nom.to_string()),
+            ("Volume des sons", if r.volume == 0 { "Muet".to_string() } else { format!("{} %", r.volume) }),
         ];
         let (x, w) = (cx - 330.0, 660.0);
         let mut y = 190.0;
         for (k, (label, valeur)) in lignes.iter().enumerate() {
-            draw_rectangle(x, y, w, 50.0, Color::new(0.1, 0.11, 0.15, 0.9));
-            draw_text(label, x + 20.0, y + 33.0, 26.0, WHITE);
+            draw_rectangle(x, y, w, 46.0, Color::new(0.1, 0.11, 0.15, 0.9));
+            draw_text(label, x + 20.0, y + 31.0, 26.0, WHITE);
             let col_valeur = if k == 6 { teinte(r.couleur_nation) } else { C_ACCENT };
-            texte_centre(valeur, x + w - 200.0, y + 34.0, 26.0, col_valeur);
-            let moins = bouton_taille(x + w - 130.0, y + 6.0, 50.0, 38.0, "-", false, 28.0);
-            let plus = bouton_taille(x + w - 70.0, y + 6.0, 50.0, 38.0, "+", false, 28.0);
+            texte_centre(valeur, x + w - 200.0, y + 32.0, 26.0, col_valeur);
+            let moins = bouton_taille(x + w - 130.0, y + 4.0, 50.0, 38.0, "-", false, 28.0);
+            let plus = bouton_taille(x + w - 70.0, y + 4.0, 50.0, 38.0, "+", false, 28.0);
             let d: i32 = if plus { 1 } else if moins { -1 } else { 0 };
             if d != 0 {
                 let g = &mut self.reglages;
@@ -1201,6 +1237,7 @@ impl App {
                     3 => g.vitesse_ia = (g.vitesse_ia as i32 + d).max(0) as usize,
                     4 => g.attaques_max_ia = (g.attaques_max_ia as i32 + d).max(1) as usize,
                     6 => g.couleur_nation = (g.couleur_nation as i32 + d).rem_euclid(PALETTE.len() as i32) as usize,
+                    7 => g.volume = (g.volume as i32 + 10 * d).clamp(0, 100) as u32,
                     _ => {
                         g.plein_ecran = !g.plein_ecran;
                         set_fullscreen(g.plein_ecran);
@@ -1209,7 +1246,7 @@ impl App {
                 self.reglages = self.reglages.clone().borne();
                 self.enregistrer_reglages(false);
             }
-            y += 56.0;
+            y += 50.0;
         }
         self.charte_graphique(cx, y + 50.0);
         y += 150.0;
@@ -1285,6 +1322,7 @@ impl App {
         // les caracteres tapes cette image (suivent la disposition du clavier : AZERTY, QWERTY...)
         let tapes: Vec<char> = std::iter::from_fn(get_char_pressed).flat_map(|c| c.to_lowercase()).collect();
         TAPES.with(|t| *t.borrow_mut() = tapes);
+        son::regler_volume(self.reglages.volume as f32 / 100.0);
         if is_key_pressed(KeyCode::F11) {
             self.basculer_plein_ecran();
         }
@@ -1300,6 +1338,7 @@ impl App {
                 etat.ui.opacite_nation = self.reglages.opacite_nation();
                 etat.entrees();
                 etat.simuler();
+                etat.sonoriser();
                 etat.dessiner();
                 if etat.ui.retour_menu {
                     etat.ui.retour_menu = false;
@@ -1315,6 +1354,7 @@ impl App {
 
 #[macroquad::main(conf)]
 async fn main() {
+    son::charger().await;
     let mut app = App::nouveau();
     // Mode capture (tests) : HEXC_CAPTURE=fichier.png, HEXC_ECRAN=menu|choix|reglages|jeu
     if let Ok(fichier) = std::env::var("HEXC_CAPTURE") {

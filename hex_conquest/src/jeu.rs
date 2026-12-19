@@ -41,6 +41,23 @@ pub struct Ville {
     pub soldats: f64,
 }
 
+/// Ce qui vient de se passer pour toi (pour les sons) : vide par l'affichage a chaque image.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Evenement {
+    /// tu envoies une armee
+    Envoi,
+    /// un combat ou tu es, sans prise de ville
+    Combat,
+    /// tu prends une ville
+    Capture,
+    /// tu perds une ville
+    Perte,
+    /// une de tes villes monte de niveau
+    Amelioration,
+    /// ton commandant gagne un point
+    Point,
+}
+
 pub struct Armee {
     pub proprio: Proprio,
     pub soldats: f64,
@@ -128,6 +145,8 @@ pub struct Jeu {
     pub commandant: Commandant,
     pub auto_level: bool,
     pub(crate) ia_chrono: f64,
+    /// Evenements a jouer en son (vides par l'affichage).
+    pub evenements: Vec<Evenement>,
     pub(crate) ia_chrono_niveau: f64, // temps depuis la derniere amelioration gratuite des IA
     pub(crate) ia_capitales: Vec<usize>, // capitale de chaque IA (centre de son expansion)
     /// Echelle des valeurs : 1 sur l'ile. Sur l'archipel, production, soldats, or et couts
@@ -274,6 +293,7 @@ impl Jeu {
                 commandant: Commandant::default(),
                 auto_level: false,
                 ia_chrono: 0.0,
+                evenements: Vec::new(),
                 ia_chrono_niveau: 0.0,
                 ia_capitales: (1..=nb_ia).collect(),
                 attaque_min_ia,
@@ -457,6 +477,14 @@ impl Jeu {
         }
         if joueur_implique {
             self.gagner_xp(morts * xp_soldat);
+            let apres = self.villes[a.cible].proprio;
+            self.evenements.push(if apres != def_proprio && apres == Proprio::Joueur {
+                Evenement::Capture
+            } else if apres != def_proprio && def_proprio == Proprio::Joueur {
+                Evenement::Perte
+            } else {
+                Evenement::Combat
+            });
         }
         // Ville capturee (par le joueur ou une IA, IA contre IA comprise) : -3 niveaux, niveau 1 minimum.
         // (les renforts sont sortis plus haut : si l'attaquant possede la ville, c'est une capture)
@@ -522,6 +550,7 @@ impl Jeu {
             self.commandant.xp -= self.xp_requise();
             self.commandant.niveau += 1;
             self.commandant.points += 1;
+            self.evenements.push(Evenement::Point);
             let n = self.commandant.niveau;
             self.rapport(format!("Commandant niveau {n} : +1 point a placer"), Ton::Bon);
         }
@@ -585,6 +614,9 @@ impl Jeu {
         };
         self.villes[depart].soldats -= n;
         self.armees.push(Armee { proprio, soldats: n, depart, cible, chemin, temps: 0.0, bonus_degats, sec_par_case });
+        if proprio == Proprio::Joueur {
+            self.evenements.push(Evenement::Envoi);
+        }
         Ok(())
     }
 
@@ -656,6 +688,9 @@ impl Jeu {
         }
         *or -= cout;
         self.villes[ville].level += 1;
+        if self.villes[ville].proprio == Proprio::Joueur {
+            self.evenements.push(Evenement::Amelioration);
+        }
         Ok(cout)
     }
 
