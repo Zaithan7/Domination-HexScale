@@ -861,6 +861,11 @@ fn clic_gauche() -> bool {
     !CLICS_BLOQUES.with(|c| c.get()) && is_mouse_button_pressed(MouseButton::Left)
 }
 
+/// Clic droit de cette image, sauf si les clics sont bloques.
+fn clic_droit() -> bool {
+    !CLICS_BLOQUES.with(|c| c.get()) && is_mouse_button_pressed(MouseButton::Right)
+}
+
 fn bouton_taille(x: f32, y: f32, w: f32, h: f32, txt: &str, actif: bool, taille: f32) -> bool {
     let m = Vec2::from(mouse_position());
     let survol = m.x >= x && m.x <= x + w && m.y >= y && m.y <= y + h;
@@ -1318,7 +1323,7 @@ async fn main() {
     rendu::charger_polices();
     son::charger().await;
     let mut app = App::nouveau();
-    // Mode capture (tests) : HEXC_CAPTURE=fichier.png, HEXC_ECRAN=menu|choix|reglages|jeu|commandant|coffre|pause|...
+    // Mode capture (tests) : HEXC_CAPTURE=fichier.png, HEXC_ECRAN=menu|choix|reglages|jeu|commandant|coffre|achat|pause|...
     if let Ok(fichier) = std::env::var("HEXC_CAPTURE") {
         let ecran = std::env::var("HEXC_ECRAN").unwrap_or_else(|_| "jeu".into());
         match ecran.as_str() {
@@ -1375,7 +1380,7 @@ async fn main() {
                     etat.dezoomer();
                 }
                 // fenetres : un commandant deja avance, avec de l'equipement
-                if frame == 150 && (ecran == "commandant" || ecran == "coffre") {
+                if frame == 150 && (ecran == "commandant" || ecran == "coffre" || ecran == "achat") {
                     use crate::commandant::{Emplacement, Objet, Rarete};
                     let c = &mut etat.jeu.commandant;
                     c.niveau = 23;
@@ -1384,10 +1389,16 @@ async fn main() {
                     for (e, r) in [(Emplacement::Casque, Rarete::Bleu), (Emplacement::Arme, Rarete::Rouge), (Emplacement::Bottes, Rarete::Vert)] {
                         c.ranger(Objet { emplacement: e, rarete: r });
                     }
-                    for (e, r) in [(Emplacement::Arme, Rarete::Blanc), (Emplacement::Pantalon, Rarete::Jaune), (Emplacement::Plastron, Rarete::Violet)] {
+                    for (e, r) in [(Emplacement::Arme, Rarete::Blanc), (Emplacement::Pantalon, Rarete::Jaune), (Emplacement::Plastron, Rarete::Violet), (Emplacement::Casque, Rarete::Vert), (Emplacement::Bottes, Rarete::Blanc), (Emplacement::Arme, Rarete::Bleu)] {
                         c.inventaire.push(Objet { emplacement: e, rarete: r });
                     }
-                    if ecran == "commandant" {
+                    c.pieces = 23;
+                    c.coffres_achetes = 2;
+                    if ecran == "achat" {
+                        etat.ui.fenetre_commandant = true;
+                        etat.ui.onglet_inventaire = true;
+                        let _ = etat.jeu.acheter_coffre();
+                    } else if ecran == "commandant" {
                         etat.ui.fenetre_commandant = true;
                         etat.ui.onglet_inventaire = std::env::var("HEXC_ONGLET").is_ok();
                     } else {

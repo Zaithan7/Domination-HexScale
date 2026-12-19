@@ -99,6 +99,15 @@ fn tuile(x: f32, y: f32, t: f32, o: Option<Objet>, vide: Emplacement) {
     }
 }
 
+/// Une piece orange (monnaie du recyclage).
+fn piece(cx: f32, cy: f32, r: f32) {
+    draw_circle(cx + 1.0, cy + 2.0, r, Color::new(0.0, 0.0, 0.0, 0.4));
+    draw_circle(cx, cy, r, Color::new(0.80, 0.38, 0.05, 1.0));
+    draw_circle(cx, cy, r * 0.78, Color::new(1.0, 0.58, 0.12, 1.0));
+    draw_circle(cx - r * 0.25, cy - r * 0.25, r * 0.28, Color::new(1.0, 0.85, 0.55, 0.8));
+    draw_circle_lines(cx, cy, r, 1.5, Color::new(0.55, 0.25, 0.02, 1.0));
+}
+
 fn panneau(x: f32, y: f32, w: f32, h: f32) {
     rect_arrondi(x + 2.0, y + 3.0, w, h, 12.0, Color::new(0.0, 0.0, 0.0, 0.35));
     rect_arrondi(x, y, w, h, 12.0, FOND_PANNEAU);
@@ -144,10 +153,16 @@ impl Etat {
         bloquer_clics(false);
         if self.ui.menu_pause {
             self.dessiner_menu_pause();
-        } else if self.ui.fenetre_commandant {
-            self.dessiner_fenetre_commandant();
-        } else if self.ui.ouverture.is_some() {
-            self.dessiner_ouverture();
+        } else {
+            if self.ui.fenetre_commandant {
+                // un coffre achete s'ouvre par-dessus : la fenetre ne reagit plus pendant ce temps
+                bloquer_clics(self.ui.ouverture.is_some());
+                self.dessiner_fenetre_commandant();
+                bloquer_clics(false);
+            }
+            if self.ui.ouverture.is_some() {
+                self.dessiner_ouverture();
+            }
         }
         self.ui.zones_ui = zones;
     }
@@ -576,32 +591,82 @@ impl Etat {
                     }
                 }
             }
-        } else if c.inventaire.is_empty() {
-            rendu::ecrire("Pas encore d'objet en reserve.", dx, y0 + 30.0, 18.0, Color::new(0.8, 0.82, 0.88, 1.0));
-            rendu::ecrire("Prends les lieux avec un coffre : l'objet est equipe s'il est meilleur,", dx, y0 + 60.0, 15.0, Color::new(0.62, 0.64, 0.70, 1.0));
-            rendu::ecrire("sinon il arrive ici. Clic sur un objet = l'equiper.", dx, y0 + 82.0, 15.0, Color::new(0.62, 0.64, 0.70, 1.0));
         } else {
+            // pieces orange et achat d'un coffre
+            let gris = Color::new(0.62, 0.64, 0.70, 1.0);
+            piece(dx + 14.0, y0 + 18.0, 13.0);
+            rendu::ecrire_style(&format!("{} pieces", c.pieces), dx + 36.0, y0 + 26.0, 22.0, Color::new(1.0, 0.62, 0.18, 1.0), Style::Gras);
+            let prix = self.jeu.prix_coffre();
+            let peut = c.pieces >= prix;
+            let bw = 270.0_f32.min(dw * 0.55);
+            if bouton_taille(dx + dw - bw, y0, bw, 38.0, &format!("Acheter un coffre : {prix}"), peut, 17.0) {
+                match self.jeu.acheter_coffre() {
+                    Ok(_) => son::jouer(Son::Point),
+                    Err(e) => self.msg(e),
+                }
+            }
+            if survole(Rect::new(dx + dw - bw, y0, bw, 38.0)) {
+                let suite = if c.coffres_achetes == 0 { String::new() } else { format!(" ({} deja achete(s))", c.coffres_achetes) };
+                info = Some(format!("Le prix monte a chaque achat, jusqu'a 100{suite}"));
+            }
+            // recycler tout ce qui ne bat pas l'objet porte
+            let en_trop = c.en_trop();
+            let gain: u32 = en_trop.iter().map(|k| crate::commandant::valeur_recyclage(c.inventaire[*k].rarete, &self.jeu.cfg.coffres)).sum();
+            rendu::ecrire("Clic : equiper     Clic droit : recycler", dx, y0 + 70.0, 15.0, gris);
+            if !en_trop.is_empty() {
+                let txt = format!("Recycler le surplus ({}) : +{gain}", en_trop.len());
+                if bouton_taille(dx + dw - bw, y0 + 48.0, bw, 34.0, &txt, false, 15.0) {
+                    let (_, g) = self.jeu.recycler_en_trop();
+                    son::jouer(Son::Clic);
+                    self.msg(format!("Recyclage : +{g} pieces"));
+                }
+                if survole(Rect::new(dx + dw - bw, y0 + 48.0, bw, 34.0)) {
+                    info = Some("Recycle les objets qui ne battent pas celui que tu portes".to_string());
+                }
+            }
+            let yg = y0 + 100.0;
+            if c.inventaire.is_empty() {
+                rendu::ecrire("Pas encore d'objet en reserve.", dx, yg + 30.0, 18.0, Color::new(0.8, 0.82, 0.88, 1.0));
+                rendu::ecrire("Prends les lieux avec un coffre : l'objet est equipe s'il est meilleur,", dx, yg + 60.0, 15.0, gris);
+                rendu::ecrire("sinon il arrive ici. Recycle-le en pieces pour acheter des coffres.", dx, yg + 82.0, 15.0, gris);
+            }
             let t = 78.0;
             let par_ligne = ((dw + 10.0) / (t + 10.0)).floor().max(1.0) as usize;
-            let mut a_equiper = None;
+            let (mut a_equiper, mut a_recycler) = (None, None);
+            let mut caches = 0;
             for (k, o) in c.inventaire.iter().enumerate() {
-                let (ix, iy) = (dx + (k % par_ligne) as f32 * (t + 10.0), y0 + (k / par_ligne) as f32 * (t + 10.0));
-                if iy + t > y + h - 20.0 {
-                    break;
+                let (ix, iy) = (dx + (k % par_ligne) as f32 * (t + 10.0), yg + (k / par_ligne) as f32 * (t + 10.0));
+                if iy + t > y + h - 24.0 {
+                    caches += 1;
+                    continue;
                 }
                 tuile(ix, iy, t, Some(*o), o.emplacement);
+                // ce que rapporte le recyclage, en haut a droite
+                let v = crate::commandant::valeur_recyclage(o.rarete, &self.jeu.cfg.coffres);
+                piece(ix + t - 12.0, iy + 12.0, 10.0);
+                rendu::texte_centre_style(&v.to_string(), ix + t - 12.0, iy + 17.0, 13.0, WHITE, Style::Gras);
                 let r = Rect::new(ix, iy, t, t);
                 if survole(r) {
                     rect_arrondi_contour(ix - 2.0, iy - 2.0, t + 4.0, t + 4.0, 12.0, 2.0, WHITE);
-                    info = Some(format!("{}  -  clic : equiper", o.nom()));
+                    info = Some(format!("{}  -  clic : equiper, clic droit : recycler (+{v})", o.nom()));
                     if clic_gauche() {
                         a_equiper = Some(k);
+                    } else if clic_droit() {
+                        a_recycler = Some(k);
                     }
                 }
+            }
+            if caches > 0 {
+                rendu::ecrire(&format!("+ {caches} autre(s) : recycle le surplus pour les voir"), dx, y + h - 30.0, 14.0, gris);
             }
             if let Some(k) = a_equiper {
                 son::jouer(Son::Amelioration);
                 self.jeu.commandant.equiper(k);
+            } else if let Some(k) = a_recycler {
+                if let Some(g) = self.jeu.recycler(k) {
+                    son::jouer(Son::Clic);
+                    self.msg(format!("Recycle : +{g} piece(s)"));
+                }
             }
         }
         // infobulle
