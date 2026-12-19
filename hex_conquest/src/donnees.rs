@@ -66,14 +66,18 @@ mod tests {
         let (cfg, _) = Config::charger();
 
         // 1. Niveaux de ville
-        let mut csv = String::from("niveau,cout,cout_cumule,prod_soldats,prod_or,rempart_pct,rentabilite_s\n");
+        // duree_s : temps pour qu'une ville seule arrive a ce niveau depuis le precedent (rythme [amelioration])
+        let mut csv = String::from("niveau,cout,cout_cumule,prod_soldats,prod_or,rempart_pct,rentabilite_s,duree_s,duree_cumulee_s\n");
         let mut cumul = 0.0;
-        for n in &cfg.niveaux {
+        let mut t_cumul = 0.0;
+        for n in cfg.niveaux.iter().filter(|n| n.level <= cfg.jeu.niveau_max_joueur) {
             let precedent = if n.level > 1 { cfg.niveau(n.level - 1).prod_gold } else { 0.0 };
             let gain = (n.prod_gold - precedent).max(1e-9);
             let cout = if n.level > 1 { n.min_gold_update } else { 0.0 };
             cumul += cout;
-            writeln!(csv, "{},{},{},{},{},{},{:.1}", n.level, cout, cumul, n.prod_unite, n.prod_gold, n.rempart, cout / gain).unwrap();
+            let duree = if n.level > 1 { cfg.amelioration.duree(n.level - 1) } else { 0.0 };
+            t_cumul += duree;
+            writeln!(csv, "{},{},{},{},{},{},{:.1},{:.4},{:.3}", n.level, cout, cumul, n.prod_unite, n.prod_gold, n.rempart, cout / gain, duree, t_cumul).unwrap();
         }
         std::fs::write(format!("{dossier}/niveaux.csv"), csv).unwrap();
 
