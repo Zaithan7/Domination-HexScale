@@ -981,6 +981,14 @@ fn fmt_n(x: f64) -> String {
     }
 }
 
+/// Ajoute une ligne au journal (`config/journal.txt`, a cote de l'exe).
+pub fn journal(ligne: &str) {
+    use std::io::Write as _;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(config::dossier_config().join("journal.txt")) {
+        let _ = writeln!(f, "[{:.1} s] {ligne}", get_time());
+    }
+}
+
 thread_local! {
     static TAPES: std::cell::RefCell<Vec<char>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -1355,6 +1363,13 @@ impl App {
 
 #[macroquad::main(conf)]
 async fn main() {
+    // journal : demarrage, sons, et tout plantage (meme celui du fil audio)
+    let _ = std::fs::write(config::dossier_config().join("journal.txt"), format!("Domination HexScale {}\n", env!("CARGO_PKG_VERSION")));
+    let defaut = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        journal(&format!("PLANTAGE : {info}"));
+        defaut(info);
+    }));
     son::charger().await;
     let mut app = App::nouveau();
     // Mode capture (tests) : HEXC_CAPTURE=fichier.png, HEXC_ECRAN=menu|choix|reglages|jeu
@@ -1434,8 +1449,16 @@ async fn main() {
             next_frame().await;
         }
     }
+    // `--test-son` : joue chaque son a tour de role pendant 8 s, puis quitte (diagnostic audio)
+    let test_son = std::env::args().any(|a| a == "--test-son");
     loop {
         app.frame();
+        if test_son {
+            son::tester(get_time());
+            if get_time() > 8.0 {
+                break;
+            }
+        }
         if app.quitter {
             break;
         }

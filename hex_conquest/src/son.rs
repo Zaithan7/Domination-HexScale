@@ -83,12 +83,9 @@ pub async fn charger() {
     for s in TOUS {
         sons.push(load_sound_from_bytes(s.fichier()).await.ok());
     }
-    if std::env::var("HEXC_SONS").is_ok() {
-        // verification : quels sons se decodent
-        for (s, son) in TOUS.iter().zip(&sons) {
-            eprintln!("son {s:?} : {}", if son.is_some() { "ok" } else { "ILLISIBLE" });
-        }
-    }
+    let ok = sons.iter().filter(|s| s.is_some()).count();
+    let illisibles: Vec<String> = TOUS.iter().zip(&sons).filter(|(_, s)| s.is_none()).map(|(n, _)| format!("{n:?}")).collect();
+    crate::journal(&format!("sons charges : {ok}/{} {}", TOUS.len(), if illisibles.is_empty() { String::new() } else { format!("(illisibles : {})", illisibles.join(", ")) }));
     BANQUE.with(|b| *b.borrow_mut() = sons);
 }
 
@@ -119,6 +116,23 @@ pub fn jouer(s: Son) {
     BANQUE.with(|b| {
         if let Some(Some(son)) = b.borrow().get(i) {
             play_sound(son, PlaySoundParams { looped: false, volume });
+        }
+    });
+}
+
+/// Diagnostic : un son toutes les 0,6 s, a plein volume.
+pub fn tester(t: f64) {
+    thread_local! { static PROCHAIN: Cell<f64> = const { Cell::new(0.5) }; static N: Cell<usize> = const { Cell::new(0) }; }
+    if t < PROCHAIN.with(|p| p.get()) {
+        return;
+    }
+    PROCHAIN.with(|p| p.set(t + 0.6));
+    let n = N.with(|n| { let v = n.get(); n.set(v + 1); v });
+    let s = TOUS[n % TOUS.len()];
+    BANQUE.with(|b| {
+        if let Some(Some(son)) = b.borrow().get(n % TOUS.len()) {
+            play_sound(son, PlaySoundParams { looped: false, volume: 1.0 });
+            crate::journal(&format!("test : {s:?} joue"));
         }
     });
 }
