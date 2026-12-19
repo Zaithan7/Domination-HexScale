@@ -18,7 +18,6 @@ pub struct Reglages {
     pub montagnes_pct: u32,     // 0 a 30
     pub taille: usize,          // index dans TAILLES
     pub vitesse_ia: usize,      // index dans VITESSES_IA
-    pub attaques_max_ia: usize, // 1 a 6
     pub plein_ecran: bool,      // true = plein ecran, false = fenetre (F11 pour basculer)
     pub couleur_nation: usize,  // couleur du joueur, index dans couleurs::PALETTE (0 = bleu royal)
     pub transparence_nation: u32, // transparence du calque de nation en % (0 a 100, de 10 en 10)
@@ -27,7 +26,7 @@ pub struct Reglages {
 
 impl Default for Reglages {
     fn default() -> Self {
-        Reglages { nb_ia: 10, villes_total: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 0, attaques_max_ia: 3, plein_ecran: false, couleur_nation: 0, transparence_nation: 50, volume: 60 }
+        Reglages { nb_ia: 10, villes_total: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 0, plein_ecran: false, couleur_nation: 0, transparence_nation: 50, volume: 60 }
     }
 }
 
@@ -62,7 +61,6 @@ impl Reglages {
         self.montagnes_pct = self.montagnes_pct.min(30);
         self.taille = self.taille.min(TAILLES.len() - 1);
         self.vitesse_ia = self.vitesse_ia.min(VITESSES_IA.len() - 1);
-        self.attaques_max_ia = self.attaques_max_ia.clamp(1, 6);
         self.couleur_nation = self.couleur_nation.min(crate::couleurs::PALETTE.len() - 1);
         self.transparence_nation = (self.transparence_nation.min(100) + 5) / 10 * 10;
         self.volume = (self.volume.min(100) + 5) / 10 * 10;
@@ -82,7 +80,6 @@ impl Reglages {
         cfg.carte.hauteur = h;
         cfg.ia.reflexion_s = VITESSES_IA[self.vitesse_ia].1;
         cfg.ia.amelioration_s = VITESSES_IA[self.vitesse_ia].2;
-        cfg.ia.attaques_max = self.attaques_max_ia;
     }
 }
 

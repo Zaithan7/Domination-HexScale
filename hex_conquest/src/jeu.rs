@@ -151,6 +151,8 @@ pub struct Jeu {
     pub nom_capitale: String,
     /// Tes lieux de l'echelle d'avant, en petits points sur ta capitale (souvenir de ta conquete).
     pub souvenirs: Vec<Case>,
+    /// Galaxie : la capitale du boss (le noyau). La prendre = gagner.
+    pub noyau_boss: Option<usize>,
     /// Le dernier dezoom : l'ancienne carte et ou elle tombe dans la nouvelle (pour l'animation).
     pub transition: Option<crate::echelle::Transition>,
     /// Disque de ta capitale (centre, rayon) ou l'ancienne carte est posee en reduit.
@@ -296,6 +298,7 @@ impl Jeu {
                 liaisons: None,
                 nom_capitale,
                 souvenirs: Vec::new(),
+                noyau_boss: None,
                 transition: None,
                 zone_capitale: None,
                 routes: Vec::new(),
@@ -795,20 +798,40 @@ impl Jeu {
 
     // -------------------------------------------------------- ameliorations
 
-    /// Niveau max d'une ville selon son proprietaire (joueur 15, IA 10).
+    /// Index de l'echelle (0 = ile) pour les tableaux « par echelle » de la config.
+    fn idx_echelle(&self) -> usize {
+        self.echelle.numero() as usize - 1
+    }
+
+    /// Niveau max des villes a cette echelle (ile 10, archipel 15, continent 25,
+    /// systeme 50, secteur 75, galaxie 100), pour toi comme pour les IA.
     pub fn niveau_max(&self, p: Proprio) -> u32 {
-        let max = self.cfg.niveau_max();
-        match p {
-            Proprio::Joueur => self.cfg.jeu.niveau_max_joueur.min(max),
-            Proprio::Ia(_) => self.cfg.jeu.niveau_max_ia.min(max),
-            Proprio::Neutre => 0,
+        if p == Proprio::Neutre {
+            return 0;
         }
+        let t = &self.cfg.jeu.niveau_max_par_echelle;
+        t.get(self.idx_echelle()).or(t.last()).copied().unwrap_or(10).min(self.cfg.niveau_max())
+    }
+
+    /// Niveau max d'une ville precise : la capitale du boss monte plus haut (125).
+    pub fn niveau_max_ville(&self, i: usize) -> u32 {
+        let p = self.villes[i].proprio;
+        if self.noyau_boss == Some(i) && p.est_ia() {
+            return self.cfg.jeu.niveau_max_boss.min(self.cfg.niveau_max());
+        }
+        self.niveau_max(p)
+    }
+
+    /// Armees max d'une IA en route en meme temps, a cette echelle.
+    pub fn attaques_max_ia(&self) -> usize {
+        let t = &self.cfg.ia.attaques_max_par_echelle;
+        t.get(self.idx_echelle()).or(t.last()).copied().unwrap_or(1).max(1)
     }
 
     /// Cout pour passer au niveau suivant (None si niveau max).
     pub fn cout_amelioration(&self, ville: usize) -> Option<f64> {
         let v = &self.villes[ville];
-        if v.level >= self.niveau_max(v.proprio) {
+        if v.level >= self.niveau_max_ville(ville) {
             return None;
         }
         Some(self.cfg.niveau(v.level + 1).min_gold_update * self.mult)
@@ -1292,28 +1315,48 @@ mod tests {
         assert_eq!(j.or, 2450.0);
         j.ameliorer(0).unwrap();
         assert_eq!(j.or, 2375.0);
-        // joueur : niveau 15 max
+        // ile : niveau 10 max, pour toi comme pour l'IA
         j.or = 1e6;
         j.auto_level = true;
         j.nb_ia = 0; // pas d IA pendant ce test
         j.tick();
-        assert_eq!(j.villes[0].level, 15);
+        assert_eq!(j.villes[0].level, 10);
         assert!(j.cout_amelioration(0).is_none());
-        // IA : niveau 10 max
         j.or_ia[0] = 1e6;
         j.ameliorer_tout(IA0);
         assert_eq!(j.villes[1].level, 10);
     }
 
     #[test]
-    fn ia_max_3_attaques_et_priorite_capitale() {
+    fn plafonds_par_echelle_et_niveaux_jusqu_a_125() {
+        let mut j = jeu_test();
+        let attendu = [(Echelle::Ile, 10, 1), (Echelle::Archipel, 15, 1), (Echelle::Continent, 25, 2), (Echelle::Systeme, 50, 2), (Echelle::Secteur, 75, 2), (Echelle::Galaxie, 100, 3)];
+        for (e, niv, att) in attendu {
+            j.echelle = e;
+            assert_eq!(j.niveau_max(Proprio::Joueur), niv, "{e:?}");
+            assert_eq!(j.niveau_max(IA0), niv, "{e:?}");
+            assert_eq!(j.attaques_max_ia(), att, "{e:?}");
+        }
+        // le noyau du boss monte jusqu'a 125
+        j.noyau_boss = Some(1);
+        assert_eq!(j.niveau_max_ville(1), 125);
+        assert_eq!(j.niveau_max_ville(0), 100, "ta ville reste a 100");
+        // la table des niveaux continue la suite toute seule
+        assert_eq!(j.cfg.niveau_max(), 125);
+        let n100 = j.cfg.niveau(100);
+        assert_eq!((n100.prod_unite, n100.rempart, n100.min_gold_update, n100.soldats_neutre), (100.0, 100.0, 2500.0, 100_000.0));
+        assert_eq!(j.cfg.niveau(125).prod_unite, 125.0);
+    }
+
+    #[test]
+    fn ia_max_1_attaque_sur_l_ile_et_priorite_capitale() {
         let mut j = jeu_test();
         let cap = j.villes[1].case;
         let mut premiere: Option<usize> = None;
         for _ in 0..(64 * 600) {
             j.tick();
             let n = j.armees.iter().filter(|a| a.proprio == IA0).count();
-            assert!(n <= 3, "max 3 attaques bleues en meme temps (vu {n})");
+            assert!(n <= 1, "ile : 1 attaque bleue max en meme temps (vu {n})");
             if premiere.is_none() {
                 premiere = j.armees.iter().find(|a| a.proprio == IA0).map(|a| a.cible);
             }

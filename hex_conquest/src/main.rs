@@ -1166,12 +1166,11 @@ impl App {
         let cx = screen_width() / 2.0;
         self.titre("SETTINGS", 140.0);
         let r = self.reglages.clone();
-        let lignes: [(&str, String); 8] = [
+        let lignes: [(&str, String); 7] = [
             ("Villes sur l'ile", r.villes_total.to_string()),
             ("Montagnes", format!("{} %", r.montagnes_pct)),
             ("Taille de l'ile", TAILLES[r.taille].0.to_string()),
             ("Vitesse des IA", VITESSES_IA[r.vitesse_ia].0.to_string()),
-            ("Attaques max par IA", r.attaques_max_ia.to_string()),
             ("Affichage (F11)", if r.plein_ecran { "Plein ecran" } else { "Fenetre" }.to_string()),
             ("Couleur de ta nation", PALETTE[r.couleur_nation].nom.to_string()),
             ("Volume des sons", if r.volume == 0 { "Muet".to_string() } else { format!("{} %", r.volume) }),
@@ -1181,7 +1180,7 @@ impl App {
         for (k, (label, valeur)) in lignes.iter().enumerate() {
             draw_rectangle(x, y, w, 46.0, Color::new(0.1, 0.11, 0.15, 0.9));
             rendu::ecrire(label, x + 20.0, y + 31.0, 26.0, WHITE);
-            let col_valeur = if k == 6 { teinte(r.couleur_nation) } else { C_ACCENT };
+            let col_valeur = if k == 5 { teinte(r.couleur_nation) } else { C_ACCENT };
             texte_centre(valeur, x + w - 200.0, y + 32.0, 26.0, col_valeur);
             let moins = bouton_taille(x + w - 130.0, y + 4.0, 50.0, 38.0, "-", false, 28.0);
             let plus = bouton_taille(x + w - 70.0, y + 4.0, 50.0, 38.0, "+", false, 28.0);
@@ -1193,9 +1192,8 @@ impl App {
                     1 => g.montagnes_pct = (g.montagnes_pct as i32 + 2 * d).max(0) as u32,
                     2 => g.taille = (g.taille as i32 + d).max(0) as usize,
                     3 => g.vitesse_ia = (g.vitesse_ia as i32 + d).max(0) as usize,
-                    4 => g.attaques_max_ia = (g.attaques_max_ia as i32 + d).max(1) as usize,
-                    6 => g.couleur_nation = (g.couleur_nation as i32 + d).rem_euclid(PALETTE.len() as i32) as usize,
-                    7 => g.volume = (g.volume as i32 + 10 * d).clamp(0, 100) as u32,
+                    5 => g.couleur_nation = (g.couleur_nation as i32 + d).rem_euclid(PALETTE.len() as i32) as usize,
+                    6 => g.volume = (g.volume as i32 + 10 * d).clamp(0, 100) as u32,
                     _ => {
                         g.plein_ecran = !g.plein_ecran;
                         set_fullscreen(g.plein_ecran);

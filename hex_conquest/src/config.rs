@@ -35,12 +35,13 @@ pub struct IaConfig {
     pub marge_attaque: f64,  // n'attaque que si ses soldats >= defense x marge
     pub fractions: Vec<f64>, // parts de la ville envoyees : la plus petite qui suffit (0.1 puis 0.5)
     pub attaque_min: f64,    // une attaque d'IA fait au moins ce nombre de soldats (echelle ile)
-    pub attaques_max: usize, // nombre max d'armees bleues en route en meme temps
+    /// armees max en route en meme temps par IA, a chaque echelle (la derniere valeur ensuite)
+    pub attaques_max_par_echelle: Vec<usize>,
 }
 
 impl Default for IaConfig {
     fn default() -> Self {
-        IaConfig { active: true, or_depart: 2500.0, soldats_depart: 2500.0, reflexion_s: 1.5, amelioration_s: 3.0, marge_attaque: 1.15, fractions: vec![0.1, 0.5], attaque_min: 1000.0, attaques_max: 3 }
+        IaConfig { active: true, or_depart: 2500.0, soldats_depart: 2500.0, reflexion_s: 1.5, amelioration_s: 3.0, marge_attaque: 1.15, fractions: vec![0.1, 0.5], attaque_min: 1000.0, attaques_max_par_echelle: vec![1, 1, 2, 2, 2, 3] }
     }
 }
 
@@ -171,10 +172,13 @@ pub struct JeuConfig {
     pub neutres_produisent: bool,
     #[serde(default = "un")]
     pub niveau_neutre: u32,
-    #[serde(default = "quinze")]
-    pub niveau_max_joueur: u32,
-    #[serde(default = "dix")]
-    pub niveau_max_ia: u32,
+    /// Niveau max des villes (toi et les IA) a chaque echelle : ile, archipel, continent,
+    /// systeme solaire, secteur, galaxie. Au-dela du tableau, la derniere valeur.
+    #[serde(default = "niveaux_max_defaut")]
+    pub niveau_max_par_echelle: Vec<u32>,
+    /// Niveau max de la capitale du boss (le noyau de la galaxie).
+    #[serde(default = "cent_vingt_cinq")]
+    pub niveau_max_boss: u32,
     /// Niveaux perdus par une ville quand elle est capturee (par n'importe qui), niveau 1 minimum.
     #[serde(default = "trois", alias = "niveaux_perdus_par_attaque")]
     pub niveaux_perdus_a_la_capture: u32,
@@ -190,14 +194,14 @@ fn quatre_vingts() -> f64 {
 fn un() -> u32 {
     1
 }
-fn quinze() -> u32 {
-    15
+fn niveaux_max_defaut() -> Vec<u32> {
+    vec![10, 15, 25, 50, 75, 100]
+}
+fn cent_vingt_cinq() -> u32 {
+    125
 }
 fn trois() -> u32 {
     3
-}
-fn dix() -> u32 {
-    10
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -269,6 +273,21 @@ impl Config {
     fn valider(mut self) -> Config {
         self.niveaux.sort_by_key(|n| n.level);
         assert!(!self.niveaux.is_empty(), "il faut au moins un niveau dans la config");
+        // au-dela du dernier niveau ecrit, la suite continue avec le meme ecart (jusqu'au boss)
+        let voulu = self.jeu.niveau_max_par_echelle.iter().copied().max().unwrap_or(1).max(self.jeu.niveau_max_boss);
+        while self.niveaux.last().unwrap().level < voulu {
+            let n = self.niveaux.len();
+            let b = self.niveaux[n - 1].clone();
+            let a = if n >= 2 { self.niveaux[n - 2].clone() } else { b.clone() };
+            self.niveaux.push(NiveauConfig {
+                level: b.level + 1,
+                prod_unite: b.prod_unite + (b.prod_unite - a.prod_unite),
+                prod_gold: b.prod_gold + (b.prod_gold - a.prod_gold),
+                rempart: b.rempart + (b.rempart - a.rempart),
+                min_gold_update: b.min_gold_update + (b.min_gold_update - a.min_gold_update),
+                soldats_neutre: b.soldats_neutre + (b.soldats_neutre - a.soldats_neutre),
+            });
+        }
         self.jeu.ticks_par_seconde = self.jeu.ticks_par_seconde.max(1);
         self
     }

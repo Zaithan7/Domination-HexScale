@@ -368,7 +368,7 @@ impl Etat {
         let infos = format!(
             "Niv {} / {}   Soldats {}   Defense {}   Prod {}/s{}",
             v.level,
-            self.jeu.niveau_max(v.proprio).max(v.level),
+            self.jeu.niveau_max_ville(i).max(v.level),
             fmt_n(v.soldats),
             fmt_n(self.jeu.defense_de(i)),
             fmt_n(s.prod_unite * m),

@@ -10,8 +10,10 @@ soldats_depart      = 2500    # soldats dans la ville de depart (niveau 1)
 niveau_ville_depart = 1
 villes_total        = 25      # nombre TOTAL de villes sur l'ile (toi + IA + neutres)
 niveau_neutre       = 1       # niveau de toutes les villes neutres
-niveau_max_joueur   = 15      # niveau max des villes du joueur
-niveau_max_ia       = 10      # niveau max des villes des IA
+# niveau max des villes (toi ET les IA) a chaque echelle :
+#                        ile archipel continent systeme secteur galaxie
+niveau_max_par_echelle = [10, 15,      25,       50,     75,     100]
+niveau_max_boss     = 125     # la capitale du boss (le noyau de la galaxie)
 niveaux_perdus_a_la_capture = 3 # une ville capturee (par toi ou une IA, IA contre IA comprise) perd 3 niveaux (min 1)
 capitulation_pct    = 80      # quand tu tiens 80 % des lieux, tous les autres capitulent d'un coup (0 = jamais)
 secondes_par_case   = 3.0     # temps de deplacement d'une armee sur une case hexagonale
@@ -38,7 +40,9 @@ fractions      = [0.1, 0.5] # elle envoie 10% OU 50% des soldats de la ville qui
                             # la plus petite part qui suffit pour gagner (jamais au hasard)
 attaque_min    = 1000   # une attaque fait au moins 1000 soldats sur l'ile
                         # (sur l'archipel : le total de tes troupes a la fin de l'ile)
-attaques_max   = 3      # max 3 armees bleues en route en meme temps
+# armees max d'une IA en route en meme temps, a chaque echelle :
+#                          ile archipel continent systeme secteur galaxie (boss)
+attaques_max_par_echelle = [1,  1,       2,        2,      2,      3]
 # Elle vise en priorite les villes les plus proches de sa capitale.
 
 [archipel]
@@ -117,6 +121,9 @@ prix              = [10, 13, 15, 17, 20, 25, 30, 35, 50, 60, 75, 90, 100]
 #                     rempart 10 -> 1000 soldats defendent comme 1100
 #   min_gold_update : or necessaire pour passer A ce niveau (0 = niveau de base)
 #   soldats_neutre  : soldats d'une ville neutre de ce niveau au debut
+#  Les niveaux s'arretent a 15 ici : le jeu continue la suite tout seul (meme ecart
+#  que les deux derniers niveaux) jusqu'au niveau 125 du boss.
+#  Ex. niveau 100 : 100 soldats/s, 100 or/s, rempart +100 %, 2500 or pour y passer.
 # ---------------------------------------------------------------------
 
 [[niveaux]]

@@ -9,7 +9,7 @@
 //!   des troupes du joueur a la fin de l'ile (`Jeu::attaque_min_ia`).
 //!
 //! Limites pour ne pas inonder la carte :
-//! - au plus `attaques_max` armees en route en meme temps par IA (3 par defaut) ;
+//! - au plus `attaques_max_par_echelle` armees en route en meme temps par IA (1, 1, 2, 2, 2, 3) ;
 //! - chaque IA vise d'abord les villes les plus proches de SA capitale
 //!   (elle s'etend en tache d'huile autour de chez elle).
 
@@ -27,14 +27,14 @@ impl Jeu {
 
     /// Toutes les `amelioration_s` secondes (lente 5 s, normale 3 s, rapide 1 s) :
     /// chaque IA monte d'un niveau sa ville la plus basse, SANS payer (elle ne regarde pas son or).
-    /// Niveau 10 max ; a egalite, la ville la plus proche de sa capitale d'abord.
+    /// Plafond selon l'echelle (10, 15, 25, 50, 75, 100 ; 125 pour le noyau du boss) ;
+    /// a egalite, la ville la plus proche de sa capitale d'abord.
     pub(crate) fn ia_monter_un_niveau(&mut self) {
         for id in 0..self.nb_ia {
             let moi = Proprio::Ia(id);
-            let max = self.niveau_max(moi);
             let capitale = self.villes[self.ia_capitales[id]].case;
             let ville = (0..self.villes.len())
-                .filter(|&i| self.villes[i].proprio == moi && self.villes[i].level < max)
+                .filter(|&i| self.villes[i].proprio == moi && self.villes[i].level < self.niveau_max_ville(i))
                 .min_by_key(|&i| (self.villes[i].level, capitale.distance(self.villes[i].case)));
             if let Some(i) = ville {
                 self.villes[i].level += 1;
@@ -47,7 +47,7 @@ impl Jeu {
         // (les ameliorations se font a part, au rythme fixe de `ia_monter_un_niveau`)
 
         // Attaquer, dans la limite des attaques simultanees.
-        let max = self.cfg.ia.attaques_max;
+        let max = self.attaques_max_ia();
         let marge = self.cfg.ia.marge_attaque.max(1.0);
         let mut fractions: Vec<f64> = self.cfg.ia.fractions.iter().map(|f| f.clamp(0.01, 1.0)).collect();
         fractions.sort_by(|a, b| a.total_cmp(b));

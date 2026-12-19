@@ -103,7 +103,7 @@ impl Suivi {
             jeu.commandant.recycles,
             jeu.commandant.pieces,
             crate::reglages::VITESSES_IA.iter().find(|v| v.1 == jeu.cfg.ia.reflexion_s).map_or("autre", |v| v.0),
-            jeu.cfg.ia.attaques_max,
+            jeu.attaques_max_ia(),
         )
     }
 
