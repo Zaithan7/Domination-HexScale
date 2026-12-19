@@ -181,7 +181,7 @@ impl Etat {
                 self.ui.selection = None;
             }
         }
-        if is_key_pressed(KeyCode::L) {
+        if touche('l') {
             self.jeu.auto_level = !self.jeu.auto_level;
         }
         // tout est conquis : Entree = dezoom vers l'echelle suivante
@@ -194,9 +194,8 @@ impl Etat {
         }
 
         // clavier
-        let pct = [(KeyCode::Key1, 0.25), (KeyCode::Key2, 0.5), (KeyCode::Key3, 0.75), (KeyCode::Key4, 1.0)];
-        for (k, p) in pct {
-            if is_key_pressed(k) {
+        for (k, p) in [0.25, 0.5, 0.75, 1.0].into_iter().enumerate() {
+            if chiffre(k + 1) {
                 self.ui.pourcentage = p;
             }
         }
@@ -205,28 +204,28 @@ impl Etat {
         }
         // vitesse : x1 -> x2 -> x3 -> x5
         let idx = VITESSES.iter().position(|v| *v == self.ui.vitesse).unwrap_or(0);
-        if is_key_pressed(KeyCode::KpAdd) || is_key_pressed(KeyCode::Equal) {
+        if is_key_pressed(KeyCode::KpAdd) || touche('+') || touche('=') {
             self.ui.vitesse = VITESSES[(idx + 1).min(VITESSES.len() - 1)];
         }
-        if is_key_pressed(KeyCode::KpSubtract) || is_key_pressed(KeyCode::Minus) {
+        if is_key_pressed(KeyCode::KpSubtract) || touche('-') {
             self.ui.vitesse = VITESSES[idx.saturating_sub(1)];
         }
-        if is_key_pressed(KeyCode::U) {
+        if touche('u') {
             self.ameliorer_selection();
         }
         if is_key_pressed(KeyCode::Escape) {
             self.ui.selection = None;
         }
-        if is_key_pressed(KeyCode::C) {
+        if touche('c') {
             self.cadrer();
         }
-        if is_key_pressed(KeyCode::R) {
+        if touche('r') {
             self.regrouper_selection();
         }
-        if is_key_pressed(KeyCode::M) {
+        if touche('m') {
             self.ui.retour_menu = true;
         }
-        if is_key_pressed(KeyCode::N) {
+        if touche('n') {
             let (mut cfg, infos) = Config::charger();
             let r = Reglages::charger();
             r.appliquer(&mut cfg);
@@ -835,6 +834,7 @@ impl Etat {
             "Clic droit / Echap : deselection",
             "Espace : pause  C : centrer  N : ile",
             "M : menu   F1 : test (tout prendre)",
+            "ZQSD / WASD / fleches : deplacer",
         ] {
             ligne(l, &mut y, 16.0, LIGHTGRAY);
         }
@@ -943,6 +943,26 @@ fn fmt_n(x: f64) -> String {
     } else {
         format!("{}", x as i64)
     }
+}
+
+thread_local! {
+    static TAPES: std::cell::RefCell<Vec<char>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Vrai si le caractere `c` vient d'etre tape. Les commandes en lettres passent par le
+/// caractere tape et pas par la position de la touche : M marche en AZERTY comme en QWERTY.
+fn touche(c: char) -> bool {
+    TAPES.with(|t| t.borrow().contains(&c))
+}
+
+/// Chiffre 1 a 4 du haut du clavier : par la position de la touche (meme place en AZERTY et
+/// QWERTY), par le caractere (& e " ' en AZERTY sans Maj, ou le chiffre) ou par le pave numerique.
+fn chiffre(n: usize) -> bool {
+    const TOUCHES: [KeyCode; 4] = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4];
+    const PAVE: [KeyCode; 4] = [KeyCode::Kp1, KeyCode::Kp2, KeyCode::Kp3, KeyCode::Kp4];
+    const AZERTY: [char; 4] = ['&', 'é', '"', '\''];
+    let Some(i) = n.checked_sub(1).filter(|i| *i < 4) else { return false };
+    is_key_pressed(TOUCHES[i]) || is_key_pressed(PAVE[i]) || touche(char::from_digit(n as u32, 10).unwrap()) || touche(AZERTY[i])
 }
 
 /// Couleurs du terrain d'une echelle.
@@ -1113,8 +1133,7 @@ impl App {
         let x0 = cx - (nb as f32 * w + (nb - 1) as f32 * esp) / 2.0;
         for (k, &n) in CHOIX_IA.iter().enumerate() {
             let x = x0 + k as f32 * (w + esp);
-            let touche = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4][k];
-            if bouton_taille(x, 285.0, w, w, &n.to_string(), self.reglages.nb_ia == n, 54.0) || is_key_pressed(touche) {
+            if bouton_taille(x, 285.0, w, w, &n.to_string(), self.reglages.nb_ia == n, 54.0) || chiffre(k + 1) {
                 self.reglages.nb_ia = n;
             }
         }
@@ -1263,6 +1282,9 @@ impl App {
 
     /// Une image : entrees + logique + dessin de l'ecran courant.
     fn frame(&mut self) {
+        // les caracteres tapes cette image (suivent la disposition du clavier : AZERTY, QWERTY...)
+        let tapes: Vec<char> = std::iter::from_fn(get_char_pressed).flat_map(|c| c.to_lowercase()).collect();
+        TAPES.with(|t| *t.borrow_mut() = tapes);
         if is_key_pressed(KeyCode::F11) {
             self.basculer_plein_ecran();
         }
