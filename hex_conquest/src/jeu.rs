@@ -389,6 +389,23 @@ impl Jeu {
                 self.verifier_elimination(k);
             }
         }
+        // Chaque attaque ennemie (gagnee ou perdue) abime la ville : -3 niveaux, niveau 1 minimum.
+        self.abimer(a.cible, level, a.proprio);
+    }
+
+    /// La ville `i` (niveau `avant` au moment de l'attaque) perd `niveaux_perdus_par_attaque` niveaux.
+    fn abimer(&mut self, i: usize, avant: u32, attaquant: Proprio) {
+        let perte = self.cfg.jeu.niveaux_perdus_par_attaque;
+        let apres = avant.saturating_sub(perte).max(1);
+        if apres == avant {
+            return;
+        }
+        self.villes[i].level = apres;
+        // rapport seulement si le joueur est concerne (attaquant ou ville a lui)
+        if attaquant == Proprio::Joueur || self.villes[i].proprio == Proprio::Joueur {
+            let nom = self.villes[i].nom.clone();
+            self.rapport(format!("{nom} est abimee : niveau {avant} -> {apres}"), Ton::Info);
+        }
     }
 
     /// Une IA sans ville ni armee est eliminee.
@@ -750,10 +767,26 @@ mod tests {
         j.villes[2].soldats = 1000.0; // defend comme 1100
         j.resoudre_arrivee(armee(2, 1100.0, 0.0));
         assert_eq!(j.villes[2].proprio, Proprio::Neutre, "egalite -> defense");
+        assert_eq!(j.villes[2].level, 7, "l'attaque fait perdre 3 niveaux");
+        j.villes[2].level = 10;
         j.villes[2].soldats = 1000.0;
         j.resoudre_arrivee(armee(2, 1200.0, 0.0));
         assert_eq!(j.villes[2].proprio, Proprio::Joueur);
         assert!((j.villes[2].soldats - 100.0).abs() < 1e-9);
+        assert_eq!(j.villes[2].level, 7, "ville prise : -3 niveaux aussi");
+    }
+
+    #[test]
+    fn attaque_fait_perdre_3_niveaux_min_1() {
+        let mut j = jeu_test();
+        j.villes[2].level = 2;
+        j.villes[2].soldats = 1e6;
+        j.resoudre_arrivee(armee(2, 10.0, 0.0));
+        assert_eq!(j.villes[2].level, 1, "jamais sous le niveau 1");
+        // un renfort n'abime pas la ville
+        j.villes[0].level = 9;
+        j.resoudre_arrivee(armee(0, 10.0, 0.0));
+        assert_eq!(j.villes[0].level, 9);
     }
 
     #[test]

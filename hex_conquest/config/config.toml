@@ -11,7 +11,8 @@ niveau_ville_depart = 1
 villes_total        = 25      # nombre TOTAL de villes sur l'ile (toi + IA + neutres)
 niveau_neutre       = 1       # niveau de toutes les villes neutres
 niveau_max_joueur   = 15      # niveau max des villes du joueur
-niveau_max_ia       = 10      # niveau max des villes de l'IA bleue
+niveau_max_ia       = 10      # niveau max des villes des IA
+niveaux_perdus_par_attaque = 3 # chaque attaque ennemie fait perdre 3 niveaux a la ville (min 1)
 secondes_par_case   = 3.0     # temps de deplacement d'une armee sur une case hexagonale
 neutres_produisent  = false   # true = les villes neutres produisent aussi des soldats
 
