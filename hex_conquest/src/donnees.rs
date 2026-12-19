@@ -98,6 +98,8 @@ mod tests {
                 partie += 1;
                 let mut cfg = cfg.clone();
                 cfg.carte.seed = seed * 7919 + nb_ia as u64;
+                // reglage par defaut du jeu : IA lentes (une amelioration gratuite toutes les 5 s)
+                cfg.ia.amelioration_s = 5.0;
                 let mut j = Jeu::nouveau(cfg, nb_ia);
                 let mut t_echelle = 0.0;
                 let mut prochain_bot = 0.0;
