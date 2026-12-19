@@ -135,10 +135,11 @@ mod tests {
         assert!(m > 1.0);
         assert!((j.villes[0].soldats - 2500.0 * m).abs() < 1e-6);
         assert!((j.villes[1].soldats - 2500.0 * m).abs() < 1e-6);
-        assert!((j.or - 2500.0 * m).abs() < 1e-6);
+        assert_eq!(j.or, 0.0, "chaque echelle repart sans or, comme l'ile");
         let neutre = j.villes.iter().find(|v| v.proprio == Proprio::Neutre).unwrap();
         assert!((neutre.soldats - 1000.0 * m).abs() < 1e-6);
-        assert_eq!(j.cout_amelioration(0), Some(50.0 * m));
+        let c2 = j.cfg.niveau(2).min_gold_update;
+        assert!((j.cout_amelioration(0).unwrap() - c2 * m).abs() < 1e-9 * m, "meme cout qu'au debut de l'ile, x le facteur");
     }
 
     #[test]

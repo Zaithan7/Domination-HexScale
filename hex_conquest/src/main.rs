@@ -920,6 +920,16 @@ fn bouton_taille(x: f32, y: f32, w: f32, h: f32, txt: &str, actif: bool, taille:
 }
 
 /// Nombres lisibles : 950, 12.5k, 3.2M.
+/// Un cout : comme `fmt_n`, mais les tout petits couts (premiers niveaux) gardent leurs decimales.
+fn fmt_cout(x: f64) -> String {
+    if x < 10.0 {
+        let t = format!("{x:.2}");
+        t.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        fmt_n(x.ceil())
+    }
+}
+
 fn fmt_n(x: f64) -> String {
     let x = x.floor();
     const UNITES: [(f64, &str); 6] = [(1e21, "Z"), (1e18, "E"), (1e15, "P"), (1e12, "T"), (1e9, "G"), (1e6, "M")];

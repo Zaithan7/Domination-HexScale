@@ -872,7 +872,7 @@ impl Jeu {
         }
         let cout = self.ameliorer_sans_rapport(ville)?;
         let v = &self.villes[ville];
-        let txt = format!("{} passe niveau {} (-{} or)", v.nom, v.level, cout as i64);
+        let txt = format!("{} passe niveau {} (-{} or)", v.nom, v.level, if cout < 10.0 { format!("{cout:.2}") } else { format!("{}", cout.ceil() as i64) });
         self.rapport(txt, Ton::Info);
         Ok(())
     }
@@ -1011,7 +1011,7 @@ mod tests {
         assert_eq!(j.nb_villes(Proprio::Joueur), 1);
         assert_eq!(j.nb_villes(IA0), 1);
         assert_eq!(j.nb_villes(Proprio::Neutre), 23);
-        assert_eq!(j.or, 2500.0);
+        assert_eq!(j.or, 0.0, "on part sans or");
         assert_eq!(j.villes[0].soldats, 2500.0);
         for v in j.villes.iter().filter(|v| v.proprio == Proprio::Neutre) {
             assert_eq!(v.level, 1);
@@ -1325,11 +1325,13 @@ mod tests {
     #[test]
     fn amelioration_et_plafonds() {
         let mut j = jeu_test();
+        assert_eq!(j.or, 0.0, "tu pars sans or : ta capitale monte avec ce qu'elle produit");
+        assert!(j.ameliorer(0).is_err(), "pas d'or, pas d'amelioration");
+        j.or = 100.0;
+        let c2 = j.cfg.niveau(2).min_gold_update;
         j.ameliorer(0).unwrap();
         assert_eq!(j.villes[0].level, 2);
-        assert_eq!(j.or, 2450.0);
-        j.ameliorer(0).unwrap();
-        assert_eq!(j.or, 2375.0);
+        assert!((j.or - (100.0 - c2)).abs() < 1e-9);
         // ile : niveau 100 max pour toi, 10 pour l'IA
         j.or = 1e7;
         j.auto_level = true;
@@ -1340,6 +1342,42 @@ mod tests {
         j.or_ia[0] = 1e6;
         j.ameliorer_tout(IA0);
         assert_eq!(j.villes[1].level, 10);
+    }
+
+    /// Une ville seule, sans or au depart : 1 -> 10 en 5 s, puis 5 s, 7 s, 8 s... par niveau.
+    #[test]
+    fn une_ville_seule_suit_le_rythme_des_niveaux() {
+        let a = crate::config::AmeliorationConfig::default();
+        let attendu: Vec<f64> = (1..=24).map(|l| a.duree(l)).collect();
+        assert!((attendu[..9].iter().sum::<f64>() - 5.0).abs() < 1e-9, "1 -> 10 en 5 s");
+        assert!((attendu[8] / attendu[7] - 2.0).abs() < 1e-9, "chaque niveau 2x plus long jusqu'a 10");
+        assert_eq!((attendu[9], attendu[10], attendu[11], attendu[23]), (5.0, 7.0, 8.0, 20.0), "10->11 5 s, 11->12 7 s, 12->13 8 s, 24->25 20 s");
+        assert!((a.duree(99) - 95.0).abs() < 1e-9);
+
+        // en vrai, dans le moteur : ta capitale seule, l'auto level up, et on chronometre
+        let mut j = jeu_test();
+        j.nb_ia = 0;
+        for v in j.villes.iter_mut().skip(1) {
+            v.proprio = Proprio::Neutre;
+        }
+        j.or = 0.0;
+        j.auto_level = true;
+        let mut quand = vec![0.0f64; 26];
+        let dt = 1.0 / j.cfg.jeu.ticks_par_seconde as f64;
+        let mut t = 0.0;
+        while j.villes[0].level < 25 && t < 400.0 {
+            j.tick();
+            t += dt;
+            let l = j.villes[0].level as usize;
+            if quand[l] == 0.0 {
+                quand[l] = t;
+            }
+        }
+        assert!((quand[10] - 5.0).abs() < 0.1, "niveau 10 a {:.2} s", quand[10]);
+        assert!((quand[11] - quand[10] - 5.0).abs() < 0.05, "10 -> 11 : {:.2} s", quand[11] - quand[10]);
+        assert!((quand[12] - quand[11] - 7.0).abs() < 0.05, "11 -> 12 : {:.2} s", quand[12] - quand[11]);
+        assert!((quand[13] - quand[12] - 8.0).abs() < 0.05, "12 -> 13 : {:.2} s", quand[13] - quand[12]);
+        assert!((quand[25] - 199.0).abs() < 0.5, "niveau 25 a {:.1} s", quand[25]);
     }
 
     #[test]
@@ -1359,7 +1397,9 @@ mod tests {
         // la table des niveaux continue la suite toute seule
         assert_eq!(j.cfg.niveau_max(), 125);
         let n100 = j.cfg.niveau(100);
-        assert_eq!((n100.prod_unite, n100.rempart, n100.min_gold_update, n100.soldats_neutre), (100.0, 100.0, 2500.0, 100_000.0));
+        assert_eq!((n100.prod_unite, n100.rempart, n100.soldats_neutre), (100.0, 100.0, 100_000.0));
+        // cout du niveau 100 = 95 s (99 -> 100) x 99 or/s
+        assert!((n100.min_gold_update - 95.0 * 99.0).abs() < 1e-6, "{}", n100.min_gold_update);
         assert_eq!(j.cfg.niveau(125).prod_unite, 125.0);
     }
 

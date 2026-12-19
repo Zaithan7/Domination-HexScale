@@ -21,7 +21,52 @@ pub struct Config {
     pub espace: EspaceConfig,
     #[serde(default)]
     pub coffres: CoffresConfig,
+    #[serde(default)]
+    pub amelioration: AmeliorationConfig,
     pub niveaux: Vec<NiveauConfig>,
+}
+
+/// Rythme des ameliorations : temps pour qu'une ville SEULE (avec son or a elle, sans bonus)
+/// passe au niveau suivant, en secondes de jeu. Le cout en or de chaque niveau en est tire :
+/// cout du niveau L+1 = temps(L) x or produit par seconde au niveau L.
+/// Comme le facteur d'echelle multiplie la production ET les couts, le rythme est le meme
+/// pour une ville, une ile, un territoire ou une planete.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct AmeliorationConfig {
+    /// Niveau du palier (10).
+    pub palier: u32,
+    /// Du niveau 1 au palier : ce temps en tout (5 s), chaque niveau 2x plus long que le precedent.
+    pub duree_jusqu_au_palier_s: f64,
+    /// palier -> palier + 1 (5 s).
+    pub duree_palier_s: f64,
+    /// palier + 1 -> palier + 2 (7 s).
+    pub duree_apres_palier_s: f64,
+    /// Puis + pas_s a chaque niveau (8 s, 9 s, ...).
+    pub pas_s: f64,
+}
+
+impl Default for AmeliorationConfig {
+    fn default() -> Self {
+        AmeliorationConfig { palier: 10, duree_jusqu_au_palier_s: 5.0, duree_palier_s: 5.0, duree_apres_palier_s: 7.0, pas_s: 1.0 }
+    }
+}
+
+impl AmeliorationConfig {
+    /// Temps (secondes de jeu) pour qu'une ville seule passe du niveau `de` au niveau `de + 1`.
+    pub fn duree(&self, de: u32) -> f64 {
+        let p = self.palier.clamp(2, 40);
+        let de = de.max(1);
+        if de < p {
+            // poids 1, 2, 4 ... 2^(p-2) : leur somme fait 2^(p-1) - 1
+            let total = (1u64 << (p - 1)) as f64 - 1.0;
+            self.duree_jusqu_au_palier_s * (1u64 << (de - 1)) as f64 / total
+        } else if de == p {
+            self.duree_palier_s
+        } else {
+            self.duree_apres_palier_s + (de - p - 1) as f64 * self.pas_s
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -231,6 +276,8 @@ pub struct NiveauConfig {
     pub prod_unite: f64,
     pub prod_gold: f64,
     pub rempart: f64,
+    /// Calcule a partir de `[amelioration]` (voir `Config::valider`) : la valeur du fichier est ignoree.
+    #[serde(default)]
     pub min_gold_update: f64,
     pub soldats_neutre: f64,
 }
@@ -293,6 +340,15 @@ impl Config {
                 min_gold_update: b.min_gold_update + (b.min_gold_update - a.min_gold_update),
                 soldats_neutre: b.soldats_neutre + (b.soldats_neutre - a.soldats_neutre),
             });
+        }
+        // cout de chaque niveau = temps voulu pour une ville seule x l'or qu'elle produit
+        for i in 0..self.niveaux.len() {
+            self.niveaux[i].min_gold_update = if i == 0 {
+                0.0
+            } else {
+                let avant = &self.niveaux[i - 1];
+                self.amelioration.duree(avant.level) * avant.prod_gold
+            };
         }
         self.jeu.ticks_par_seconde = self.jeu.ticks_par_seconde.max(1);
         self

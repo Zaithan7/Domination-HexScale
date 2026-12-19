@@ -406,7 +406,7 @@ impl Etat {
         let bx = r.x + w - 170.0;
         if let Some(sel) = self.ui.selection {
             let lbl = match self.jeu.cout_amelioration(sel) {
-                Some(c) => format!("Ameliorer ({}) U", fmt_n(c)),
+                Some(c) => format!("Ameliorer ({}) U", fmt_cout(c)),
                 None => "Niveau max".to_string(),
             };
             if bouton_taille(bx, r.y + 10.0, 158.0, 28.0, &lbl, false, 15.0) {
