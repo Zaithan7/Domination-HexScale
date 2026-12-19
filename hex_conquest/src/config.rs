@@ -172,10 +172,13 @@ pub struct JeuConfig {
     pub neutres_produisent: bool,
     #[serde(default = "un")]
     pub niveau_neutre: u32,
-    /// Niveau max des villes (toi et les IA) a chaque echelle : ile, archipel, continent,
+    /// Niveau max de tes villes (iles, territoires, planetes...), a toutes les echelles.
+    #[serde(default = "cent")]
+    pub niveau_max_joueur: u32,
+    /// Niveau max des villes des IA a chaque echelle : ile, archipel, continent,
     /// systeme solaire, secteur, galaxie. Au-dela du tableau, la derniere valeur.
-    #[serde(default = "niveaux_max_defaut")]
-    pub niveau_max_par_echelle: Vec<u32>,
+    #[serde(default = "niveaux_max_defaut", alias = "niveau_max_par_echelle")]
+    pub niveau_max_ia_par_echelle: Vec<u32>,
     /// Niveau max de la capitale du boss (le noyau de la galaxie).
     #[serde(default = "cent_vingt_cinq")]
     pub niveau_max_boss: u32,
@@ -196,6 +199,9 @@ fn un() -> u32 {
 }
 fn niveaux_max_defaut() -> Vec<u32> {
     vec![10, 15, 25, 50, 75, 100]
+}
+fn cent() -> u32 {
+    100
 }
 fn cent_vingt_cinq() -> u32 {
     125
@@ -274,7 +280,7 @@ impl Config {
         self.niveaux.sort_by_key(|n| n.level);
         assert!(!self.niveaux.is_empty(), "il faut au moins un niveau dans la config");
         // au-dela du dernier niveau ecrit, la suite continue avec le meme ecart (jusqu'au boss)
-        let voulu = self.jeu.niveau_max_par_echelle.iter().copied().max().unwrap_or(1).max(self.jeu.niveau_max_boss);
+        let voulu = self.jeu.niveau_max_ia_par_echelle.iter().copied().max().unwrap_or(1).max(self.jeu.niveau_max_boss).max(self.jeu.niveau_max_joueur);
         while self.niveaux.last().unwrap().level < voulu {
             let n = self.niveaux.len();
             let b = self.niveaux[n - 1].clone();

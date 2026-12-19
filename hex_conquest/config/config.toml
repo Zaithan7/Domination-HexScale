@@ -10,9 +10,10 @@ soldats_depart      = 2500    # soldats dans la ville de depart (niveau 1)
 niveau_ville_depart = 1
 villes_total        = 25      # nombre TOTAL de villes sur l'ile (toi + IA + neutres)
 niveau_neutre       = 1       # niveau de toutes les villes neutres
-# niveau max des villes (toi ET les IA) a chaque echelle :
-#                        ile archipel continent systeme secteur galaxie
-niveau_max_par_echelle = [10, 15,      25,       50,     75,     100]
+niveau_max_joueur   = 100     # niveau max de TES villes (iles, territoires, planetes...), a toutes les echelles
+# niveau max des villes des IA a chaque echelle :
+#                           ile archipel continent systeme secteur galaxie
+niveau_max_ia_par_echelle = [10, 15,      25,       50,     75,     100]
 niveau_max_boss     = 125     # la capitale du boss (le noyau de la galaxie)
 niveaux_perdus_a_la_capture = 3 # une ville capturee (par toi ou une IA, IA contre IA comprise) perd 3 niveaux (min 1)
 capitulation_pct    = 80      # quand tu tiens 80 % des lieux, tous les autres capitulent d'un coup (0 = jamais)

@@ -815,7 +815,11 @@ impl Jeu {
         if p == Proprio::Neutre {
             return 0;
         }
-        let t = &self.cfg.jeu.niveau_max_par_echelle;
+        // toi : 100 a toutes les echelles ; les IA : un plafond qui monte a chaque echelle
+        if p == Proprio::Joueur {
+            return self.cfg.jeu.niveau_max_joueur.min(self.cfg.niveau_max());
+        }
+        let t = &self.cfg.jeu.niveau_max_ia_par_echelle;
         t.get(self.idx_echelle()).or(t.last()).copied().unwrap_or(10).min(self.cfg.niveau_max())
     }
 
@@ -1326,12 +1330,12 @@ mod tests {
         assert_eq!(j.or, 2450.0);
         j.ameliorer(0).unwrap();
         assert_eq!(j.or, 2375.0);
-        // ile : niveau 10 max, pour toi comme pour l'IA
-        j.or = 1e6;
+        // ile : niveau 100 max pour toi, 10 pour l'IA
+        j.or = 1e7;
         j.auto_level = true;
         j.nb_ia = 0; // pas d IA pendant ce test
         j.tick();
-        assert_eq!(j.villes[0].level, 10);
+        assert_eq!(j.villes[0].level, 100);
         assert!(j.cout_amelioration(0).is_none());
         j.or_ia[0] = 1e6;
         j.ameliorer_tout(IA0);
@@ -1344,7 +1348,7 @@ mod tests {
         let attendu = [(Echelle::Ile, 10, 1), (Echelle::Archipel, 15, 1), (Echelle::Continent, 25, 2), (Echelle::Systeme, 50, 2), (Echelle::Secteur, 75, 2), (Echelle::Galaxie, 100, 3)];
         for (e, niv, att) in attendu {
             j.echelle = e;
-            assert_eq!(j.niveau_max(Proprio::Joueur), niv, "{e:?}");
+            assert_eq!(j.niveau_max(Proprio::Joueur), 100, "{e:?} : toi, 100 partout");
             assert_eq!(j.niveau_max(IA0), niv, "{e:?}");
             assert_eq!(j.attaques_max_ia(), att, "{e:?}");
         }
