@@ -5,6 +5,7 @@
 mod alea;
 mod archipel;
 mod carte;
+mod commandant;
 mod config;
 mod continent;
 mod couleurs;
@@ -12,24 +13,29 @@ mod donnees;
 mod echelle;
 mod espace;
 mod ia;
+mod interface;
 mod jeu;
 mod reglages;
 mod rendu;
 mod reseau;
 mod son;
+mod stats_joueur;
 
 use carte::{Case, Terrain};
 use config::Config;
 use couleurs::{couleurs_ia, PALETTE};
 use echelle::Echelle;
-use jeu::{nom_couleur_ia, Branche, Evenement, Jeu, Proprio, Ton, CHOIX_IA};
+use jeu::{nom_couleur_ia, Evenement, Jeu, Proprio, Ton, CHOIX_IA};
 use son::Son;
 use rendu::{Effets, Style};
 use reglages::{Reglages, TAILLES, VITESSES_IA};
 use macroquad::prelude::*;
 
-const PANNEAU_L: f32 = 320.0;
-const BARRE_H: f32 = 36.0;
+/// Plus de panneau a droite : la carte prend tout l'ecran (croquis de Zaithan).
+const PANNEAU_L: f32 = 0.0;
+/// Place gardee en haut (bandeau de stats) et en bas (commandant, ville choisie, lieux) pour cadrer la carte.
+const BARRE_H: f32 = 92.0;
+const BAS_H: f32 = 128.0;
 
 const C_OCEAN: Color = Color::new(0.09, 0.20, 0.42, 1.0);
 const C_OCEAN_BORD: Color = Color::new(0.07, 0.16, 0.35, 1.0);
@@ -40,7 +46,8 @@ const C_ACCENT: Color = Color::new(0.95, 0.55, 0.12, 1.0);
 const C_DEFAITE: Color = Color::new(0.92, 0.25, 0.25, 1.0);
 const C_MONTAGNE: Color = Color::new(0.55, 0.55, 0.57, 1.0);
 const C_MONTAGNE_BORD: Color = Color::new(0.42, 0.42, 0.44, 1.0);
-const VITESSES: [f64; 4] = [1.0, 2.0, 3.0, 5.0];
+/// Vitesses 1, 2, 3 = x3, x5, x7 (la pause est a part).
+const VITESSES: [f64; 3] = [3.0, 5.0, 7.0];
 /// Duree de l'animation de dezoom (secondes).
 const DUREE_DEZOOM: f64 = 3.2;
 /// Part du dezoom (0..1) ou l'ancienne carte reste immobile avant de reculer.
@@ -88,10 +95,19 @@ struct Ui {
     drag_depart: Option<Vec2>,
     drag_actif: bool,
     derniere_souris: Vec2,
-    infos_config: String,
     retour_menu: bool,
     /// Opacite du calque de nation (1 - transparence choisie dans Settings, 50 % par defaut).
     opacite_nation: f32,
+    /// fenetre du commandant ouverte (le jeu est en pause)
+    fenetre_commandant: bool,
+    /// onglet de droite de la fenetre du commandant : false = stats, true = inventaire
+    onglet_inventaire: bool,
+    /// menu pause (bouton en haut a droite)
+    menu_pause: bool,
+    /// ouverture de coffre en cours (animation)
+    ouverture: Option<interface::Ouverture>,
+    /// zones de l'interface dessinees a l'image d'avant : un clic dessus ne touche pas la carte
+    zones_ui: Vec<Rect>,
 }
 
 /// Animation de dezoom : (debut, camera de depart, camera d'arrivee).
@@ -111,10 +127,12 @@ struct Etat {
     fin_sonnee: bool,
     /// etincelles et ondes de combat
     effets: Effets,
+    /// tes stats, enregistrees a chaque partie (config/mes_parties.csv)
+    suivi: stats_joueur::Suivi,
 }
 
 impl Etat {
-    fn nouveau(cfg: Config, infos_config: String, nb_ia: usize, couleur: usize) -> Etat {
+    fn nouveau(cfg: Config, _infos_config: String, nb_ia: usize, couleur: usize) -> Etat {
         let jeu = Jeu::nouveau_avec_couleur(cfg, nb_ia, couleur);
         let mut e = Etat {
             jeu,
@@ -123,21 +141,26 @@ impl Etat {
                 selection: None,
                 survol: None,
                 pourcentage: 0.5,
-                vitesse: 1.0,
+                vitesse: VITESSES[0],
                 pause: false,
                 message: None,
                 apercu: None,
                 drag_depart: None,
                 drag_actif: false,
                 derniere_souris: Vec2::from(mouse_position()),
-                infos_config,
                 retour_menu: false,
                 opacite_nation: 0.5,
+                fenetre_commandant: false,
+                onglet_inventaire: false,
+                menu_pause: false,
+                ouverture: None,
+                zones_ui: Vec::new(),
             },
             accu: 0.0,
             anim: None,
             fin_sonnee: false,
             effets: Effets::default(),
+            suivi: stats_joueur::Suivi::nouveau(),
         };
         e.cadrer();
         e.ui.selection = Some(0);
@@ -154,7 +177,7 @@ impl Etat {
         let w = t * 3f32.sqrt() * (self.jeu.carte.largeur as f32 + 0.5);
         let h = t * 1.5 * (self.jeu.carte.hauteur as f32 - 1.0) + 2.0 * t;
         let zone_w = screen_width() - PANNEAU_L;
-        let zone_h = screen_height() - BARRE_H;
+        let zone_h = screen_height() - BARRE_H - BAS_H;
         self.cam.zoom = (zone_w / w).min(zone_h / h).clamp(0.3, 4.0);
         self.cam.offset = vec2(
             (zone_w - w * self.cam.zoom) / 2.0 + t * 3f32.sqrt() / 2.0 * self.cam.zoom,
@@ -185,7 +208,12 @@ impl Etat {
     // ------------------------------------------------------------------ entrees
     fn entrees(&mut self) {
         let souris = Vec2::from(mouse_position());
-        let sur_ui = souris.x > screen_width() - PANNEAU_L || souris.y < BARRE_H;
+        // fenetres par-dessus la carte : elles gerent leurs propres touches
+        if self.ui.ouverture.is_some() || self.ui.fenetre_commandant || self.ui.menu_pause {
+            self.entrees_fenetres();
+            return;
+        }
+        let sur_ui = self.ui.zones_ui.iter().any(|r| r.contains(souris));
         // la ville choisie a pu etre prise par l'IA
         if let Some(s) = self.ui.selection {
             if self.jeu.villes[s].proprio != Proprio::Joueur {
@@ -204,16 +232,24 @@ impl Etat {
             self.prendre_tout();
         }
 
-        // clavier
-        for (k, p) in [0.25, 0.5, 0.75, 1.0].into_iter().enumerate() {
-            if chiffre(k + 1) {
-                self.ui.pourcentage = p;
-            }
-        }
-        if is_key_pressed(KeyCode::Space) {
+        // clavier : 1 ou Espace = pause, 2/3/4 = vitesse 1/2/3 (x3, x5, x7), Tab = % envoye
+        if is_key_pressed(KeyCode::Space) || chiffre(1) {
             self.ui.pause = !self.ui.pause;
         }
-        // vitesse : x1 -> x2 -> x3 -> x5
+        for (k, v) in VITESSES.iter().enumerate() {
+            if chiffre(k + 2) {
+                self.ui.vitesse = *v;
+                self.ui.pause = false;
+            }
+        }
+        if is_key_pressed(KeyCode::Tab) {
+            let pcts = [0.25, 0.5, 0.75, 1.0];
+            let k = pcts.iter().position(|p| (*p - self.ui.pourcentage).abs() < 1e-6).unwrap_or(0);
+            self.ui.pourcentage = pcts[(k + 1) % 4];
+        }
+        if touche('c') {
+            self.ui.fenetre_commandant = true;
+        }
         let idx = VITESSES.iter().position(|v| *v == self.ui.vitesse).unwrap_or(0);
         if is_key_pressed(KeyCode::KpAdd) || touche('+') || touche('=') {
             self.ui.vitesse = VITESSES[(idx + 1).min(VITESSES.len() - 1)];
@@ -225,9 +261,13 @@ impl Etat {
             self.ameliorer_selection();
         }
         if is_key_pressed(KeyCode::Escape) {
-            self.ui.selection = None;
+            if self.ui.selection.is_some() {
+                self.ui.selection = None;
+            } else {
+                self.ui.menu_pause = true;
+            }
         }
-        if touche('c') {
+        if touche('v') {
             self.cadrer();
         }
         if touche('r') {
@@ -237,11 +277,7 @@ impl Etat {
             self.ui.retour_menu = true;
         }
         if touche('n') {
-            let (mut cfg, infos) = Config::charger();
-            let r = Reglages::charger();
-            r.appliquer(&mut cfg);
-            *self = Etat::nouveau(cfg, infos, self.jeu.nb_ia, r.couleur_nation);
-            self.msg("Nouvelle ile generee");
+            self.nouvelle_ile();
             return;
         }
         let pan = 600.0 * get_frame_time();
@@ -318,6 +354,16 @@ impl Etat {
         }
     }
 
+    /// Nouvelle partie sur une nouvelle ile (l'echelle en cours est notee « abandon » dans tes stats).
+    fn nouvelle_ile(&mut self) {
+        let (mut cfg, infos) = Config::charger();
+        let r = Reglages::charger();
+        r.appliquer(&mut cfg);
+        self.suivi.abandon(&self.jeu);
+        *self = Etat::nouveau(cfg, infos, self.jeu.nb_ia, r.couleur_nation);
+        self.msg("Nouvelle ile generee");
+    }
+
     /// Test : tous les lieux de la carte passent au joueur (niveaux aleatoires 1-8).
     fn prendre_tout(&mut self) {
         let n = self.jeu.villes.len();
@@ -345,13 +391,14 @@ impl Etat {
         };
         self.ui.selection = Some(0);
         self.ui.apercu = None;
+        self.suivi.nouvelle_echelle(&self.jeu);
         // arrivee : toute la nouvelle carte cadree
         self.cadrer();
         let vers = self.cam;
         // depart : l'ancienne carte, en reduit a l'endroit ou elle tombe (ta capitale),
         // cadree pour remplir l'ecran comme juste avant le dezoom
         let t = self.taille();
-        let zone = vec2(screen_width() - PANNEAU_L, screen_height() - BARRE_H);
+        let zone = vec2(screen_width() - PANNEAU_L, screen_height() - BARRE_H - BAS_H);
         let de = match &self.jeu.transition {
             Some(tr) => {
                 let zoom = zone.min_element() * 0.92 / (tr.empreinte.etendue * tr.echelle * t);
@@ -372,7 +419,7 @@ impl Etat {
         // on garde l'ancienne carte un instant, puis on recule
         let k2 = ((k - PAUSE_DEZOOM) / (1.0 - PAUSE_DEZOOM)).clamp(0.0, 1.0);
         let e = k2 * k2 * (3.0 - 2.0 * k2);
-        let zone = vec2(screen_width() - PANNEAU_L, screen_height() - BARRE_H);
+        let zone = vec2(screen_width() - PANNEAU_L, screen_height() - BARRE_H - BAS_H);
         let centre_ecran = vec2(zone.x / 2.0, BARRE_H + zone.y / 2.0);
         let monde = |c: &Camera2| (centre_ecran - c.offset) / c.zoom;
         let zoom = (a.de.zoom.ln() + (a.vers.zoom.ln() - a.de.zoom.ln()) * e).exp();
@@ -412,9 +459,10 @@ impl Etat {
 
     // ---------------------------------------------------------------- simulation
     fn simuler(&mut self) {
-        if self.ui.pause || self.jeu.gagne() || self.jeu.perdu() || self.anim.is_some() {
+        if self.ui.pause || self.jeu.gagne() || self.jeu.perdu() || self.anim.is_some() || self.ui.fenetre_commandant || self.ui.menu_pause || self.ui.ouverture.is_some() {
             return;
         }
+        self.suivi.temps_reel += get_frame_time().min(0.25) as f64;
         let dt = self.jeu.dt_tick();
         self.accu += (get_frame_time() as f64).min(0.25) * self.ui.vitesse;
         let mut n = 0;
@@ -439,6 +487,7 @@ impl Etat {
                 Evenement::Amelioration => Son::Amelioration,
                 Evenement::Point => Son::Point,
                 Evenement::Capitulation => Son::Victoire,
+                Evenement::Coffre => Son::Capture,
             });
         }
         let fin = self.jeu.gagne() || self.jeu.perdu();
@@ -646,6 +695,10 @@ impl Etat {
                 rendu::chateau(p.x, p.y - s * 0.15, s, col, v.level);
             }
             rendu::badge_niveau(p.x + s * 0.8, p.y + s * 0.5, (s * 0.36).max(7.5), v.level, col);
+            if self.jeu.coffre == Some(i) {
+                let saut = (temps * 3.0).sin().abs() * s * 0.25;
+                rendu::coffre(p.x - s * 0.9, p.y - s * 0.9 - saut, (s * 0.55).max(9.0), 0.0, 0.6 + 0.4 * (temps * 4.0).sin());
+            }
             rendu::pastille(&fmt_n(v.soldats), p.x, p.y + rv.max(s) + 10.0, 16.0, Color::new(0.05, 0.05, 0.08, 0.8), WHITE);
             if z > 0.8 || self.jeu.echelle != Echelle::Ile || Some(i) == self.ui.survol || Some(i) == self.ui.selection {
                 texte_centre(&v.nom, p.x, p.y - rv.max(s * 1.1) - 10.0, 15.0, Color::new(1.0, 1.0, 1.0, 0.9));
@@ -663,11 +716,10 @@ impl Etat {
         let cam = self.cam;
         self.effets.dessiner(|w| cam.vers_ecran(w.x, w.y), z);
 
-        rendu::vignette(0.0, BARRE_H, screen_width() - PANNEAU_L, screen_height() - BARRE_H, 0.45);
+        rendu::vignette(0.0, 0.0, screen_width(), screen_height(), 0.45);
 
-        self.dessiner_barre();
-        self.dessiner_panneau();
         self.dessiner_rapports();
+        self.dessiner_interface();
     }
 
     /// Frontieres : un trait fin entre deux regions, un trait epais entre deux nations.
@@ -721,229 +773,32 @@ impl Etat {
         }
     }
 
-    fn dessiner_barre(&self) {
-        rendu::degrade(0.0, 0.0, screen_width(), BARRE_H, Color::new(0.12, 0.13, 0.18, 0.97), Color::new(0.06, 0.07, 0.09, 0.97));
-        draw_line(0.0, BARRE_H, screen_width(), BARRE_H, 1.5, rendu::alpha(C_ACCENT, 0.45));
-        let j = &self.jeu;
-        let (pu, pg) = j.prod_totale();
-        let soldats: f64 = j.villes.iter().filter(|v| v.proprio == Proprio::Joueur).map(|v| v.soldats).sum();
-        let txt = format!(
-            "{}   Or {} (+{}/s)   Soldats {} (+{}/s)   {} {}/{}   {}   x{}{}   FPS {}",
-            j.echelle.titre(),
-            fmt_n(j.or),
-            fmt_n(pg),
-            fmt_n(soldats),
-            fmt_n(pu),
-            j.echelle.lieux(),
-            j.nb_villes_joueur(),
-            j.villes.len(),
-            format_temps(j.temps_total),
-            self.ui.vitesse,
-            if self.ui.pause { " PAUSE" } else { "" },
-            get_fps(),
-        );
-        rendu::ecrire(&txt, 12.0, 24.0, 19.0, WHITE);
-        // une pastille par IA : nombre de villes (X = eliminee)
-        let mut x = 12.0 + rendu::mesurer(&txt, 19.0).width + 26.0;
-        for id in 0..j.nb_ia {
-            let t = if j.ia_eliminees[id] { "X".to_string() } else { j.nb_villes(Proprio::Ia(id)).to_string() };
-            let c = couleur(j, Proprio::Ia(id));
-            draw_circle(x + 6.0, 18.0, 7.0, c);
-            rendu::ecrire(&t, x + 17.0, 24.0, 19.0, c);
-            x += 17.0 + rendu::mesurer(&t, 19.0).width + 10.0;
-        }
-    }
-
-    fn dessiner_panneau(&mut self) {
-        let x0 = screen_width() - PANNEAU_L;
-        rendu::degrade(x0, BARRE_H, PANNEAU_L, screen_height() - BARRE_H, Color::new(0.10, 0.11, 0.15, 0.96), Color::new(0.05, 0.06, 0.08, 0.98));
-        draw_line(x0, BARRE_H, x0, screen_height(), 2.0, rendu::alpha(C_ACCENT, 0.55));
-        let mut y = BARRE_H + 28.0;
-        let x = x0 + 16.0;
-        let ligne = |txt: &str, y: &mut f32, taille: f32, col: Color| {
-            rendu::ecrire(txt, x, *y, taille, col);
-            *y += taille + 4.0;
-        };
-
-        rendu::ecrire_style("DOMINATION HEXSCALE", x, y, 19.0, C_ACCENT, Style::Titre);
-        y += 26.0;
-        let e = self.jeu.echelle;
-        let echelle = if e == Echelle::Ile {
-            format!("Echelle 1 : {}", e.nom())
-        } else {
-            format!("Echelle {} : {} (x{})", e.numero(), e.nom(), fmt_n(self.jeu.mult))
-        };
-        ligne(&echelle, &mut y, 16.0, LIGHTGRAY);
-
-        // ville survolee ou selectionnee
-        let focus = self.ui.survol.or(self.ui.selection);
-        if let Some(i) = focus {
-            let v = &self.jeu.villes[i];
-            let s = self.jeu.cfg.niveau(v.level);
-            let proprio = match v.proprio {
-                Proprio::Joueur => "Toi".to_string(),
-                Proprio::Ia(id) => self.jeu.nom_ia(id),
-                Proprio::Neutre => "Neutre".to_string(),
-            };
-            ligne(&v.nom, &mut y, 22.0, WHITE);
-            ligne(&format!("Proprietaire : {proprio}"), &mut y, 18.0, LIGHTGRAY);
-            ligne(&format!("Niveau : {} / {}", v.level, self.jeu.niveau_max(v.proprio).max(v.level)), &mut y, 18.0, LIGHTGRAY);
-            ligne(&format!("Soldats : {}", fmt_n(v.soldats)), &mut y, 18.0, LIGHTGRAY);
-            ligne(&format!("Rempart : +{}%  (defense {})", s.rempart, fmt_n(v.soldats * s.multiplicateur_defense())), &mut y, 18.0, LIGHTGRAY);
-            let m = self.jeu.mult;
-            ligne(&format!("Prod/s : {} soldats, {} or", fmt_n(s.prod_unite * m), fmt_n(s.prod_gold * m)), &mut y, 18.0, LIGHTGRAY);
-            if let Some(a) = &self.jeu.liaisons {
-                let e = self.jeu.echelle;
-                let txt = if e == Echelle::Archipel {
-                    format!("Ponts : {} / 6", a.nb(i))
-                } else if e.spatiale() {
-                    format!("Routes : {} / 6", a.nb(i))
-                } else {
-                    format!("Territoires voisins : {}", a.nb(i))
-                };
-                ligne(&txt, &mut y, 18.0, LIGHTGRAY);
-            }
-        } else {
-            ligne("Aucune ville selectionnee", &mut y, 18.0, LIGHTGRAY);
-        }
-        y += 10.0;
-
-        // estimation d'attaque
-        if let (Some(src), Some(dst)) = (self.ui.selection, self.ui.survol) {
-            if src != dst {
-                let n = (self.jeu.villes[src].soldats * self.ui.pourcentage).floor();
-                let cible = &self.jeu.villes[dst];
-                let cases = match &self.ui.apercu {
-                    Some((a, b, Some(ch))) if *a == src && *b == dst => Some(ch.len() - 1),
-                    _ => None,
-                };
-                ligne("ATTAQUE PREVUE", &mut y, 20.0, YELLOW);
-                if let Some(c) = cases {
-                    let duree = c as f64 * self.jeu.sec_par_case();
-                    ligne(&format!("Trajet : {c} cases = {}", format_temps(duree)), &mut y, 18.0, LIGHTGRAY);
-                }
-                if cible.proprio == Proprio::Joueur {
-                    ligne(&format!("Renfort : {} soldats", fmt_n(n)), &mut y, 18.0, LIGHTGRAY);
-                } else {
-                    let def = cible.soldats * self.jeu.cfg.niveau(cible.level).multiplicateur_defense();
-                    let att = n * (1.0 + self.jeu.bonus_degats());
-                    ligne(&format!("Attaque {} vs defense {}", fmt_n(att), fmt_n(def)), &mut y, 18.0, LIGHTGRAY);
-                    let (t, c) = if att > def { ("-> VICTOIRE probable", GREEN) } else { ("-> DEFAITE (defense gagne)", RED) };
-                    ligne(t, &mut y, 18.0, c);
-                }
-                y += 8.0;
-            }
-        }
-
-        // pourcentage envoye
-        ligne("Soldats envoyes (touches 1-4) :", &mut y, 18.0, WHITE);
-        let pcts = [0.25, 0.5, 0.75, 1.0];
-        let bw = (PANNEAU_L - 32.0 - 18.0) / 4.0;
-        for (k, p) in pcts.iter().enumerate() {
-            let bx = x + k as f32 * (bw + 6.0);
-            let actif = (self.ui.pourcentage - p).abs() < 1e-6;
-            if bouton(bx, y, bw, 30.0, &format!("{}%", (p * 100.0) as i32), actif) {
-                self.ui.pourcentage = *p;
-            }
-        }
-        y += 54.0;
-
-        // vitesse du jeu
-        ligne("Vitesse du jeu (+/-) :", &mut y, 18.0, WHITE);
-        for (k, v) in VITESSES.iter().enumerate() {
-            let bx = x + k as f32 * (bw + 6.0);
-            if bouton(bx, y, bw, 30.0, &format!("x{v}"), self.ui.vitesse == *v) {
-                self.ui.vitesse = *v;
-            }
-        }
-        y += 54.0;
-
-        // commandant : barre d'XP exponentielle, 1 point = +5% dans un bonus
-        let c = self.jeu.commandant;
-        let pct = self.jeu.cfg.commandant.pct_par_point;
-        ligne(&format!("COMMANDANT niv {}  -  points : {}", c.niveau, c.points), &mut y, 18.0, YELLOW);
-        let bw_xp = PANNEAU_L - 32.0;
-        let max = c.niveau >= self.jeu.points_max();
-        let ratio = if max { 1.0 } else { (c.xp / self.jeu.xp_requise()).clamp(0.0, 1.0) as f32 };
-        draw_rectangle(x, y - 6.0, bw_xp, 16.0, Color::new(0.2, 0.22, 0.27, 1.0));
-        draw_rectangle(x, y - 6.0, bw_xp * ratio, 16.0, Color::new(0.55, 0.35, 0.95, 1.0));
-        let txt_xp = if max { "XP max".to_string() } else { format!("XP {} / {}", c.xp.floor() as i64, self.jeu.xp_requise().ceil() as i64) };
-        texte_centre(&txt_xp, x + bw_xp / 2.0, y + 7.0, 15.0, WHITE);
-        y += 18.0;
-        for (b, nom) in [(Branche::Degats, "Degats"), (Branche::Vitesse, "Vitesse"), (Branche::Revenus, "Revenus")] {
-            let val = c.get(b);
-            rendu::ecrire(&format!("{nom} : +{val}%  / {}%", self.jeu.cfg.commandant.bonus_max), x, y + 19.0, 18.0, LIGHTGRAY);
-            let bx = x + PANNEAU_L - 32.0 - 64.0;
-            if bouton(bx, y, 64.0, 26.0, &format!("+{pct}%"), c.points > 0 && val < self.jeu.cfg.commandant.bonus_max) {
-                if let Err(e) = self.jeu.depenser_point(b) {
-                    self.msg(e);
-                }
-            }
-            y += 30.0;
-        }
-        y += 8.0;
-
-        // auto level up
-        let lbl_auto = if self.jeu.auto_level { "Auto level up des villes : ON  [L]" } else { "Auto level up des villes : OFF [L]" };
-        if bouton(x, y, PANNEAU_L - 32.0, 30.0, lbl_auto, self.jeu.auto_level) {
-            self.jeu.auto_level = !self.jeu.auto_level;
-        }
-        y += 38.0;
-
-        // amelioration + regroupement
-        if let Some(s) = self.ui.selection {
-            if bouton(x, y, PANNEAU_L - 32.0, 30.0, "Regrouper toutes les troupes ici [R]", false) {
-                self.regrouper_selection();
-            }
-            y += 36.0;
-            let lbl = match self.jeu.cout_amelioration(s) {
-                Some(c) => format!("Ameliorer niv {} ({} or) [U]", self.jeu.villes[s].level + 1, fmt_n(c)),
-                None => "Niveau max".to_string(),
-            };
-            if bouton(x, y, PANNEAU_L - 32.0, 30.0, &lbl, false) {
-                self.ameliorer_selection();
-            }
-            y += 44.0;
-        }
-
-        y += 4.0;
-        ligne("COMMANDES", &mut y, 18.0, YELLOW);
-        for l in [
-            "Clic : ta ville puis la cible",
-            "Clic droit / Echap : deselection",
-            "Espace : pause  C : centrer  N : ile",
-            "M : menu   F1 : test (tout prendre)",
-            "ZQSD / WASD / fleches : deplacer",
-        ] {
-            ligne(l, &mut y, 16.0, LIGHTGRAY);
-        }
-        ligne(&format!("Seed : {}", self.jeu.seed), &mut y, 14.0, GRAY);
-        let _ = &self.ui.infos_config;
-    }
-
     fn dessiner_rapports(&self) {
-        let n = 6usize;
+        // journal des derniers evenements : a gauche, sous le bandeau de stats
+        let n = 5usize;
         let debut = self.jeu.rapports.len().saturating_sub(n);
         let lignes = &self.jeu.rapports[debut..];
-        let h = 22.0 * lignes.len() as f32 + 12.0;
-        let w = screen_width() - PANNEAU_L - 20.0;
         if !lignes.is_empty() {
-            draw_rectangle(10.0, screen_height() - h - 10.0, w, h, Color::new(0.0, 0.0, 0.0, 0.6));
+            let w = lignes.iter().map(|r| rendu::mesurer(&r.texte, 15.0).width).fold(0.0, f32::max) + 24.0;
+            let h = 20.0 * lignes.len() as f32 + 10.0;
+            rendu::rect_arrondi(12.0, BARRE_H + 4.0, w.min(screen_width() * 0.5), h, 8.0, Color::new(0.0, 0.0, 0.0, 0.45));
             for (k, r) in lignes.iter().enumerate() {
                 let col = match r.ton {
                     Ton::Bon => Color::new(0.7, 1.0, 0.7, 1.0),
                     Ton::Mauvais => Color::new(1.0, 0.6, 0.6, 1.0),
                     Ton::Info => Color::new(0.7, 0.85, 1.0, 1.0),
                 };
-                rendu::ecrire(&r.texte, 18.0, screen_height() - h + 12.0 + k as f32 * 22.0, 17.0, col);
+                let a = 0.55 + 0.45 * (k + 1) as f32 / lignes.len() as f32; // les plus anciens s'effacent
+                rendu::ecrire(&r.texte, 24.0, BARRE_H + 22.0 + k as f32 * 20.0, 15.0, rendu::alpha(col, a));
             }
         }
         if let Some((m, fin)) = &self.ui.message {
             if get_time() < *fin {
                 let dims = rendu::mesurer(m, 22.0);
                 let cx = (screen_width() - PANNEAU_L) / 2.0;
-                draw_rectangle(cx - dims.width / 2.0 - 12.0, BARRE_H + 10.0, dims.width + 24.0, 34.0, C_UI);
-                rendu::ecrire(m, cx - dims.width / 2.0, BARRE_H + 33.0, 22.0, WHITE);
+                let my = screen_height() - BAS_H - 58.0;
+                rendu::rect_arrondi(cx - dims.width / 2.0 - 14.0, my, dims.width + 28.0, 36.0, 10.0, C_UI);
+                rendu::ecrire(m, cx - dims.width / 2.0, my + 25.0, 22.0, WHITE);
             }
         }
         if self.jeu.gagne() {
@@ -992,8 +847,18 @@ fn texte_centre(txt: &str, x: f32, y: f32, taille: f32, col: Color) {
     rendu::texte_centre_style(txt, x, y, taille, col, Style::Normal);
 }
 
-fn bouton(x: f32, y: f32, w: f32, h: f32, txt: &str, actif: bool) -> bool {
-    bouton_taille(x, y, w, h, txt, actif, 18.0)
+thread_local! {
+    /// une fenetre est ouverte : les boutons dessines dessous ne reagissent plus
+    static CLICS_BLOQUES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn bloquer_clics(b: bool) {
+    CLICS_BLOQUES.with(|c| c.set(b));
+}
+
+/// Clic gauche de cette image, sauf si les clics sont bloques.
+fn clic_gauche() -> bool {
+    !CLICS_BLOQUES.with(|c| c.get()) && is_mouse_button_pressed(MouseButton::Left)
 }
 
 fn bouton_taille(x: f32, y: f32, w: f32, h: f32, txt: &str, actif: bool, taille: f32) -> bool {
@@ -1015,7 +880,7 @@ fn bouton_taille(x: f32, y: f32, w: f32, h: f32, txt: &str, actif: bool, taille:
     let d = rendu::mesurer_style(txt, taille, Style::Gras);
     let col = if actif { Color::new(0.08, 0.06, 0.03, 1.0) } else { WHITE };
     rendu::ecrire_style(txt, x + (w - d.width) / 2.0, y + h / 2.0 + d.offset_y / 2.0 - 1.0, taille, col, Style::Gras);
-    let clic = survol && is_mouse_button_pressed(MouseButton::Left);
+    let clic = survol && clic_gauche();
     if clic {
         son::jouer(Son::Clic);
     }
@@ -1168,6 +1033,9 @@ impl App {
     }
 
     fn lancer_partie(&mut self) {
+        if let Some(ancienne) = self.partie.as_mut() {
+            ancienne.suivi.abandon(&ancienne.jeu);
+        }
         let (mut cfg, infos) = Config::charger();
         self.reglages.appliquer(&mut cfg);
         let _ = self.reglages.enregistrer(); // retient le nombre d'IA choisi
@@ -1423,6 +1291,7 @@ impl App {
                 etat.ui.opacite_nation = self.reglages.opacite_nation();
                 etat.entrees();
                 etat.simuler();
+                etat.suivi.mettre_a_jour(&etat.jeu);
                 etat.sonoriser();
                 etat.dessiner();
                 if etat.ui.retour_menu {
@@ -1449,7 +1318,7 @@ async fn main() {
     rendu::charger_polices();
     son::charger().await;
     let mut app = App::nouveau();
-    // Mode capture (tests) : HEXC_CAPTURE=fichier.png, HEXC_ECRAN=menu|choix|reglages|jeu
+    // Mode capture (tests) : HEXC_CAPTURE=fichier.png, HEXC_ECRAN=menu|choix|reglages|jeu|commandant|coffre|pause|...
     if let Ok(fichier) = std::env::var("HEXC_CAPTURE") {
         let ecran = std::env::var("HEXC_ECRAN").unwrap_or_else(|_| "jeu".into());
         match ecran.as_str() {
@@ -1505,7 +1374,35 @@ async fn main() {
                 if frame == 20 && ecran == "transition" {
                     etat.dezoomer();
                 }
-                etat.ui.selection = Some(0);
+                // fenetres : un commandant deja avance, avec de l'equipement
+                if frame == 150 && (ecran == "commandant" || ecran == "coffre") {
+                    use crate::commandant::{Emplacement, Objet, Rarete};
+                    let c = &mut etat.jeu.commandant;
+                    c.niveau = 23;
+                    c.points = 3;
+                    c.points_places = [6, 4, 2, 3, 3, 2, 0];
+                    for (e, r) in [(Emplacement::Casque, Rarete::Bleu), (Emplacement::Arme, Rarete::Rouge), (Emplacement::Bottes, Rarete::Vert)] {
+                        c.ranger(Objet { emplacement: e, rarete: r });
+                    }
+                    for (e, r) in [(Emplacement::Arme, Rarete::Blanc), (Emplacement::Pantalon, Rarete::Jaune), (Emplacement::Plastron, Rarete::Violet)] {
+                        c.inventaire.push(Objet { emplacement: e, rarete: r });
+                    }
+                    if ecran == "commandant" {
+                        etat.ui.fenetre_commandant = true;
+                        etat.ui.onglet_inventaire = std::env::var("HEXC_ONGLET").is_ok();
+                    } else {
+                        if std::env::var("HEXC_ONGLET").is_ok() {
+                            etat.jeu.commandant.points_places[6] = 20; // chance 100 : 3 lignes
+                        }
+                        etat.jeu.ouvrir_coffre();
+                    }
+                }
+                if frame == 150 && ecran == "pause" {
+                    etat.ui.menu_pause = true;
+                }
+                if frame < 150 || ecran == "jeu" {
+                    etat.ui.selection = Some(0);
+                }
                 etat.ui.opacite_nation = app.reglages.opacite_nation();
                 etat.simuler();
                 etat.dessiner();
@@ -1528,7 +1425,12 @@ async fn main() {
     }
     // `--test-son` : joue chaque son a tour de role pendant 8 s, puis quitte (diagnostic audio)
     let test_son = std::env::args().any(|a| a == "--test-son");
+    // la croix de la fenetre passe par nous : l'echelle en cours est notee dans tes stats avant de fermer
+    prevent_quit();
     loop {
+        if is_quit_requested() {
+            app.quitter = true;
+        }
         app.frame();
         if test_son {
             son::tester(get_time());
@@ -1537,6 +1439,9 @@ async fn main() {
             }
         }
         if app.quitter {
+            if let Some(p) = app.partie.as_mut() {
+                p.suivi.abandon(&p.jeu);
+            }
             break;
         }
         next_frame().await;

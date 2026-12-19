@@ -9,9 +9,32 @@ cargo test            # tests des règles
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
+## Commandes
+
+| Touche | Action |
+|---|---|
+| Clic sur ta ville, puis clic sur la cible | envoyer des soldats |
+| **1** ou **Espace** | pause |
+| **2 / 3 / 4** | vitesse 1 / 2 / 3 (×3, ×5, ×7) |
+| **Tab** | % des soldats envoyés (25, 50, 75, 100) |
+| **C** | fenêtre du commandant (le jeu se met en pause) |
+| **U / R / L** | améliorer / regrouper ici / niveaux automatiques |
+| **V** | recentrer la carte |
+| **Échap** | désélectionner, puis menu pause |
+
+## Commandant, équipement et coffres
+
+- **7 stats** à monter avec les points de niveau : Attaque, Défense, XP, Récupération, Revenus, Vitesse, Chance.
+- **5 emplacements** : Casque (XP), Plastron (défense), Arme (dégâts), Pantalon (revenus), Bottes (vitesse).
+- **8 raretés** : blanc 5 %, vert 10 %, bleu 15 %, jaune 20 %, rose 30 %, violet 45 %, rouge 65 %, noir 100 %.
+- **Coffres** : un coffre apparaît régulièrement sur un lieu ennemi ; prends le lieu pour l'ouvrir. La Chance améliore les tirages, et à 100 un coffre donne 3 objets.
+
+## Échelles
+
 - Tout conquis → **Entrée** pour dézoomer vers l'échelle suivante (île → archipel → continent → système solaire → secteur → galaxie → univers). **F1** : test, toute la carte passe à toi.
 - **F11** : plein écran / fenêtré. Couleur de ta nation dans Settings (bleu royal par défaut) ; les régions possédées sont recouvertes de la couleur de leur nation à 50 %.
 
 - Stats des villes et réglages : `config/config.toml` (modifiable sans recompiler).
+- Tes parties sont notées dans `config/mes_parties.csv` (une ligne par échelle finie) et `config/mes_parties_suivi.csv` (un relevé toutes les 10 s de jeu).
 
 Mode capture (pour les tests) : `HEXC_CAPTURE=capture.png` règle le commandant, lance une attaque, enregistre l'écran et quitte.

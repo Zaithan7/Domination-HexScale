@@ -494,3 +494,128 @@ impl Effets {
         }
     }
 }
+
+// ---------------------------------------------------------------- commandant et objets
+
+/// Portrait du commandant : buste casque, a la couleur de la nation.
+pub fn portrait(x: f32, y: f32, s: f32, col: Color) {
+    let peau = Color::new(0.93, 0.78, 0.62, 1.0);
+    let metal = Color::new(0.72, 0.74, 0.80, 1.0);
+    // epaules / cape
+    draw_ellipse(x, y + s * 0.72, s * 0.78, s * 0.42, 0.0, assombrir(col, 0.2));
+    draw_ellipse(x, y + s * 0.66, s * 0.62, s * 0.32, 0.0, metal);
+    // visage
+    draw_circle(x, y + s * 0.05, s * 0.34, peau);
+    // casque
+    draw_triangle(vec2(x - s * 0.40, y - s * 0.02), vec2(x + s * 0.40, y - s * 0.02), vec2(x, y - s * 0.55), metal);
+    draw_rectangle(x - s * 0.40, y - s * 0.10, s * 0.80, s * 0.14, assombrir(metal, 0.15));
+    draw_rectangle(x - s * 0.05, y - s * 0.10, s * 0.10, s * 0.30, assombrir(metal, 0.25));
+    // panache a la couleur de la nation
+    draw_triangle(vec2(x, y - s * 0.52), vec2(x + s * 0.12, y - s * 0.75), vec2(x + s * 0.30, y - s * 0.45), col);
+    // yeux
+    draw_circle(x - s * 0.12, y + s * 0.08, s * 0.035, Color::new(0.1, 0.1, 0.1, 1.0));
+    draw_circle(x + s * 0.12, y + s * 0.08, s * 0.035, Color::new(0.1, 0.1, 0.1, 1.0));
+}
+
+/// Silhouette en pied du commandant (fenetre du commandant), hauteur `h`, pieds en `y`.
+pub fn silhouette(x: f32, y: f32, h: f32, col: Color) {
+    let c = Color::new(0.17, 0.19, 0.25, 1.0);
+    let clair = Color::new(0.24, 0.27, 0.34, 1.0);
+    let u = h / 10.0;
+    // ombre au sol
+    draw_ellipse(x, y, u * 2.6, u * 0.45, 0.0, Color::new(0.0, 0.0, 0.0, 0.35));
+    // jambes et pieds
+    rect_arrondi(x - u * 1.25, y - u * 4.3, u * 1.1, u * 4.0, u * 0.4, c);
+    rect_arrondi(x + u * 0.15, y - u * 4.3, u * 1.1, u * 4.0, u * 0.4, c);
+    rect_arrondi(x - u * 1.55, y - u * 0.75, u * 1.5, u * 0.75, u * 0.3, clair);
+    rect_arrondi(x + u * 0.05, y - u * 0.75, u * 1.5, u * 0.75, u * 0.3, clair);
+    // bras
+    rect_arrondi(x - u * 2.45, y - u * 7.5, u * 0.95, u * 3.8, u * 0.45, c);
+    rect_arrondi(x + u * 1.5, y - u * 7.5, u * 0.95, u * 3.8, u * 0.45, c);
+    draw_circle(x - u * 1.97, y - u * 3.75, u * 0.5, clair);
+    draw_circle(x + u * 1.97, y - u * 3.75, u * 0.5, clair);
+    // torse et tabard aux couleurs de la nation
+    rect_arrondi(x - u * 1.55, y - u * 7.9, u * 3.1, u * 4.0, u * 0.6, clair);
+    rect_arrondi(x - u * 0.9, y - u * 7.4, u * 1.8, u * 3.9, u * 0.3, alpha(col, 0.55));
+    draw_rectangle(x - u * 1.5, y - u * 4.5, u * 3.0, u * 0.35, Color::new(0.45, 0.33, 0.18, 1.0)); // ceinture
+    // epaulieres
+    draw_circle(x - u * 1.6, y - u * 7.5, u * 0.7, clair);
+    draw_circle(x + u * 1.6, y - u * 7.5, u * 0.7, clair);
+    // tete
+    rect_arrondi(x - u * 0.35, y - u * 8.4, u * 0.7, u * 0.6, u * 0.2, c);
+    draw_circle(x, y - u * 9.05, u * 0.85, clair);
+}
+
+/// Icone d'un emplacement d'equipement (couleur = rarete, ou gris si vide).
+pub fn icone_objet(e: crate::commandant::Emplacement, x: f32, y: f32, s: f32, col: Color) {
+    use crate::commandant::Emplacement;
+    let sombre = assombrir(col, 0.35);
+    match e {
+        Emplacement::Casque => {
+            draw_circle(x, y + s * 0.05, s * 0.42, col);
+            draw_rectangle(x - s * 0.42, y + s * 0.05, s * 0.84, s * 0.32, col);
+            draw_rectangle(x - s * 0.30, y + s * 0.02, s * 0.60, s * 0.10, sombre);
+            draw_rectangle(x - s * 0.05, y + s * 0.02, s * 0.10, s * 0.32, sombre);
+        }
+        Emplacement::Plastron => {
+            draw_rectangle(x - s * 0.36, y - s * 0.30, s * 0.72, s * 0.70, col);
+            draw_triangle(vec2(x - s * 0.36, y - s * 0.30), vec2(x - s * 0.55, y - s * 0.05), vec2(x - s * 0.36, y + s * 0.05), col);
+            draw_triangle(vec2(x + s * 0.36, y - s * 0.30), vec2(x + s * 0.55, y - s * 0.05), vec2(x + s * 0.36, y + s * 0.05), col);
+            draw_triangle(vec2(x - s * 0.15, y - s * 0.30), vec2(x + s * 0.15, y - s * 0.30), vec2(x, y - s * 0.10), sombre);
+            draw_line(x, y - s * 0.1, x, y + s * 0.38, (s * 0.05).max(1.0), sombre);
+        }
+        Emplacement::Arme => {
+            // epee en diagonale
+            let a = vec2(x - s * 0.38, y + s * 0.38);
+            let b = vec2(x + s * 0.40, y - s * 0.40);
+            draw_line(a.x, a.y, b.x, b.y, s * 0.14, col);
+            draw_triangle(b + vec2(-s * 0.07, -s * 0.07), b + vec2(s * 0.10, -s * 0.10), b + vec2(s * 0.07, s * 0.07), col);
+            draw_line(x - s * 0.34, y + s * 0.10, x - s * 0.10, y + s * 0.34, s * 0.10, sombre);
+            draw_circle(a.x, a.y, s * 0.08, sombre);
+        }
+        Emplacement::Pantalon => {
+            draw_rectangle(x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.20, col);
+            draw_triangle(vec2(x - s * 0.36, y - s * 0.16), vec2(x, y - s * 0.16), vec2(x - s * 0.30, y + s * 0.42), col);
+            draw_triangle(vec2(x - s * 0.36, y - s * 0.16), vec2(x - s * 0.30, y + s * 0.42), vec2(x - s * 0.44, y + s * 0.42), col);
+            draw_triangle(vec2(x + s * 0.36, y - s * 0.16), vec2(x, y - s * 0.16), vec2(x + s * 0.30, y + s * 0.42), col);
+            draw_triangle(vec2(x + s * 0.36, y - s * 0.16), vec2(x + s * 0.30, y + s * 0.42), vec2(x + s * 0.44, y + s * 0.42), col);
+            draw_rectangle(x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.06, sombre);
+        }
+        Emplacement::Bottes => {
+            for dx in [-0.22, 0.22] {
+                let bx = x + dx * s;
+                draw_rectangle(bx - s * 0.13, y - s * 0.38, s * 0.26, s * 0.60, col);
+                draw_rectangle(bx - s * 0.13, y + s * 0.16, s * 0.40, s * 0.20, col);
+                draw_rectangle(bx - s * 0.13, y + s * 0.30, s * 0.40, s * 0.06, sombre);
+            }
+        }
+    }
+}
+
+/// Coffre au tresor. `ouverture` : 0 = ferme, 1 = couvercle leve.
+pub fn coffre(x: f32, y: f32, s: f32, ouverture: f32, lueur: f32) {
+    let bois = Color::new(0.55, 0.33, 0.15, 1.0);
+    let bois_sombre = Color::new(0.38, 0.22, 0.10, 1.0);
+    let or = Color::new(0.98, 0.80, 0.25, 1.0);
+    if lueur > 0.0 {
+        for k in 0..4 {
+            let r = s * (1.0 + k as f32 * 0.35);
+            draw_circle(x, y - s * 0.1, r, Color::new(1.0, 0.85, 0.35, 0.10 * lueur));
+        }
+    }
+    draw_ellipse(x, y + s * 0.55, s * 0.9, s * 0.2, 0.0, Color::new(0.0, 0.0, 0.0, 0.35));
+    // caisse
+    draw_rectangle(x - s * 0.75, y - s * 0.15, s * 1.5, s * 0.7, bois);
+    draw_rectangle(x - s * 0.75, y + s * 0.35, s * 1.5, s * 0.2, bois_sombre);
+    draw_rectangle(x - s * 0.08, y - s * 0.15, s * 0.16, s * 0.7, or);
+    // couvercle (monte et recule quand il s'ouvre)
+    let lev = ouverture * s * 0.55;
+    if ouverture > 0.05 {
+        draw_rectangle(x - s * 0.7, y - s * 0.2, s * 1.4, s * 0.08, Color::new(1.0, 0.95, 0.6, 0.9 * ouverture));
+    }
+    draw_rectangle(x - s * 0.78, y - s * 0.55 - lev, s * 1.56, s * 0.40, bois);
+    draw_circle(x - s * 0.78 + s * 0.2, y - s * 0.35 - lev, s * 0.20, bois);
+    draw_rectangle(x - s * 0.78, y - s * 0.55 - lev, s * 1.56, s * 0.08, bois_sombre);
+    draw_rectangle(x - s * 0.08, y - s * 0.55 - lev, s * 0.16, s * 0.40, or);
+    draw_rectangle(x - s * 0.14, y - s * 0.22 - lev * 0.2, s * 0.28, s * 0.18, or);
+}
