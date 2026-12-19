@@ -35,7 +35,9 @@ const C_MONTAGNE: Color = Color::new(0.55, 0.55, 0.57, 1.0);
 const C_MONTAGNE_BORD: Color = Color::new(0.42, 0.42, 0.44, 1.0);
 const VITESSES: [f64; 4] = [1.0, 2.0, 3.0, 5.0];
 /// Duree de l'animation de dezoom (secondes).
-const DUREE_DEZOOM: f64 = 2.2;
+const DUREE_DEZOOM: f64 = 3.2;
+/// Part du dezoom (0..1) ou l'ancienne carte reste immobile avant de reculer.
+const PAUSE_DEZOOM: f32 = 0.18;
 const C_FRONTIERE_REGION: Color = Color::new(0.08, 0.12, 0.08, 0.35);
 const C_FRONTIERE_NATION: Color = Color::new(0.04, 0.04, 0.06, 0.85);
 const C_NEUTRE: Color = Color::new(0.62, 0.62, 0.66, 1.0);
@@ -330,22 +332,18 @@ impl Etat {
         // arrivee : toute la nouvelle carte cadree
         self.cadrer();
         let vers = self.cam;
-        // depart : camera tres zoomee sur ta capitale (sa region remplit l'ecran comme la carte d'avant)
+        // depart : l'ancienne carte, en reduit a l'endroit ou elle tombe (ta capitale),
+        // cadree pour remplir l'ecran comme juste avant le dezoom
         let t = self.taille();
-        let capitale = self.jeu.villes[0].case;
-        let (x, y) = capitale.centre(t);
-        let rayon = self
-            .jeu
-            .carte
-            .toutes_les_cases()
-            .filter(|c| self.jeu.region_de(*c) == Some(0))
-            .map(|c| c.distance(capitale))
-            .max()
-            .unwrap_or(3)
-            .clamp(2, 12) as f32;
         let zone = vec2(screen_width() - PANNEAU_L, screen_height() - BARRE_H);
-        let zoom = zone.min_element() * 0.9 / ((2.0 * rayon + 1.0) * t * 3f32.sqrt());
-        let de = Camera2 { zoom, offset: vec2(zone.x / 2.0, BARRE_H + zone.y / 2.0) - vec2(x, y) * zoom };
+        let de = match &self.jeu.transition {
+            Some(tr) => {
+                let zoom = zone.min_element() * 0.92 / (tr.empreinte.etendue * tr.echelle * t);
+                let (x, y) = (tr.centre_nouveau.0 * t, tr.centre_nouveau.1 * t);
+                Camera2 { zoom, offset: vec2(zone.x / 2.0, BARRE_H + zone.y / 2.0) - vec2(x, y) * zoom }
+            }
+            None => vers,
+        };
         self.cam = de;
         self.anim = Some(Anim { debut: get_time(), de, vers });
         self.msg(format!("Dezoom : bienvenue sur {} !", suivante.nom()));
@@ -355,7 +353,9 @@ impl Etat {
     fn animer(&mut self) {
         let Some(a) = &self.anim else { return };
         let k = ((get_time() - a.debut) / DUREE_DEZOOM).clamp(0.0, 1.0) as f32;
-        let e = k * k * (3.0 - 2.0 * k);
+        // on garde l'ancienne carte un instant, puis on recule
+        let k2 = ((k - PAUSE_DEZOOM) / (1.0 - PAUSE_DEZOOM)).clamp(0.0, 1.0);
+        let e = k2 * k2 * (3.0 - 2.0 * k2);
         let zone = vec2(screen_width() - PANNEAU_L, screen_height() - BARRE_H);
         let centre_ecran = vec2(zone.x / 2.0, BARRE_H + zone.y / 2.0);
         let monde = |c: &Camera2| (centre_ecran - c.offset) / c.zoom;
@@ -449,15 +449,50 @@ impl Etat {
 
         self.dessiner_frontieres();
 
+        // dezoom : l'ancienne carte par-dessus, a sa place dans ta capitale, qui s'efface en reculant
+        let mut alpha = 0.0;
+        if let (Some(a), Some(tr)) = (&self.anim, &self.jeu.transition) {
+            let k = ((get_time() - a.debut) / DUREE_DEZOOM).clamp(0.0, 1.0) as f32;
+            alpha = 1.0 - ((k - 0.35) / 0.5).clamp(0.0, 1.0);
+            if alpha > 0.0 {
+                let e = &tr.empreinte;
+                let rr = r * tr.echelle;
+                let col = couleur(&self.jeu, Proprio::Joueur);
+                let ecran = |c: &Case| {
+                    let (x, y) = e.vers_nouveau(c.centre(1.0), tr.centre_nouveau, tr.echelle);
+                    self.cam.vers_ecran(x * t, y * t)
+                };
+                for c in e.carte.toutes_les_cases() {
+                    let terrain = e.carte.terrain(c);
+                    if terrain == Terrain::Ocean {
+                        continue;
+                    }
+                    let p = ecran(&c);
+                    let (fond, bord) = if terrain == Terrain::Montagne { (C_MONTAGNE, C_MONTAGNE_BORD) } else { (C_PLAINE, C_PLAINE_BORD) };
+                    draw_poly(p.x, p.y, 6, rr, 30.0, Color::new(fond.r, fond.g, fond.b, alpha));
+                    draw_poly(p.x, p.y, 6, rr, 30.0, Color::new(col.r, col.g, col.b, self.ui.opacite_nation * alpha));
+                    if rr > 4.0 {
+                        draw_poly_lines(p.x, p.y, 6, rr, 30.0, 1.0, Color::new(bord.r, bord.g, bord.b, alpha * 0.8));
+                    }
+                }
+                for v in &e.lieux {
+                    let p = ecran(v);
+                    draw_circle(p.x, p.y, (rr * 0.75).max(2.0), Color::new(0.95, 0.95, 0.9, alpha));
+                    draw_circle(p.x, p.y, (rr * 0.6).max(1.5), Color::new(col.r, col.g, col.b, alpha));
+                }
+            }
+        }
+
         // souvenirs : tes lieux de l'echelle d'avant, en petits points sur ta capitale
         for c in &self.jeu.souvenirs {
             let Some(i) = self.jeu.region_de(*c) else { continue };
             let (x, y) = c.centre(t);
             let p = self.cam.vers_ecran(x, y);
             let col = couleur(&self.jeu, self.jeu.villes[i].proprio);
-            draw_circle(p.x, p.y, (r * 0.40).max(3.5), Color::new(0.95, 0.95, 0.9, 0.95));
-            draw_circle(p.x, p.y, (r * 0.32).max(2.6), Color::new(0.08, 0.08, 0.1, 1.0));
-            draw_circle(p.x, p.y, (r * 0.24).max(2.0), col);
+            let a = 1.0 - alpha; // ils apparaissent quand l'ancienne carte s'efface
+            draw_circle(p.x, p.y, (r * 0.40).max(3.5), Color::new(0.95, 0.95, 0.9, 0.95 * a));
+            draw_circle(p.x, p.y, (r * 0.32).max(2.6), Color::new(0.08, 0.08, 0.1, a));
+            draw_circle(p.x, p.y, (r * 0.24).max(2.0), Color::new(col.r, col.g, col.b, a));
         }
 
         // apercu de l'attaque (chemin qui contourne l'ocean)
@@ -1180,6 +1215,11 @@ async fn main() {
                 app.reglages.appliquer(&mut cfg);
                 let mut etat = Etat::nouveau(cfg, infos, 3, app.reglages.couleur_nation);
                 etat.prendre_tout();
+                if std::env::var("HEXC_VERS").as_deref() == Ok("continent") {
+                    etat.dezoomer();
+                    etat.anim = None;
+                    etat.prendre_tout();
+                }
                 app.partie = Some(etat);
                 app.ecran = Ecran::Jeu;
             }
