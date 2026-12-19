@@ -128,6 +128,7 @@ pub struct Jeu {
     pub commandant: Commandant,
     pub auto_level: bool,
     pub(crate) ia_chrono: f64,
+    pub(crate) ia_chrono_niveau: f64, // temps depuis la derniere amelioration gratuite des IA
     pub(crate) ia_capitales: Vec<usize>, // capitale de chaque IA (centre de son expansion)
     /// Echelle des valeurs : 1 sur l'ile. Sur l'archipel, production, soldats, or et couts
     /// sont multiplies par ce facteur (= le rendement de toutes tes villes de l'ile).
@@ -260,6 +261,7 @@ impl Jeu {
                 commandant: Commandant::default(),
                 auto_level: false,
                 ia_chrono: 0.0,
+                ia_chrono_niveau: 0.0,
                 ia_capitales: (1..=nb_ia).collect(),
                 attaque_min_ia,
                 mult: 1.0,
@@ -335,6 +337,13 @@ impl Jeu {
 
         // IA
         if self.nb_ia > 0 {
+            // amelioration gratuite : 1 niveau par IA toutes les `amelioration_s` secondes
+            self.ia_chrono_niveau += dt;
+            let periode = self.cfg.ia.amelioration_s.max(0.1);
+            if self.ia_chrono_niveau >= periode {
+                self.ia_chrono_niveau -= periode;
+                self.ia_monter_un_niveau();
+            }
             self.ia_chrono += dt;
             if self.ia_chrono >= self.cfg.ia.reflexion_s {
                 self.ia_chrono -= self.cfg.ia.reflexion_s;

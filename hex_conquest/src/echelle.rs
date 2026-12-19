@@ -270,6 +270,7 @@ impl Jeu {
         self.ia_eliminees = vec![false; nb_ia];
         self.ia_capitales = (1..=nb_ia).collect();
         self.ia_chrono = 0.0;
+        self.ia_chrono_niveau = 0.0;
         self.rapport(
             format!(
                 "DEZOOM vers {} : ta capitale produit autant que tes {nb_lieux} {} d'avant (echelle x{})",

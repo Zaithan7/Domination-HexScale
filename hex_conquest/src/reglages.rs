@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::config::{dossier_config, Config};
 
 pub const TAILLES: [(&str, i32, i32); 3] = [("Petite", 36, 24), ("Moyenne", 46, 32), ("Grande", 58, 40)];
-pub const VITESSES_IA: [(&str, f64); 3] = [("Lente", 3.0), ("Normale", 1.5), ("Rapide", 0.8)];
+/// Vitesse des IA : (nom, reflexion en s, amelioration d'un niveau toutes les X s).
+pub const VITESSES_IA: [(&str, f64, f64); 3] = [("Lente", 3.0, 5.0), ("Normale", 1.5, 3.0), ("Rapide", 0.8, 1.0)];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -78,6 +79,7 @@ impl Reglages {
         cfg.carte.largeur = l;
         cfg.carte.hauteur = h;
         cfg.ia.reflexion_s = VITESSES_IA[self.vitesse_ia].1;
+        cfg.ia.amelioration_s = VITESSES_IA[self.vitesse_ia].2;
         cfg.ia.attaques_max = self.attaques_max_ia;
     }
 }

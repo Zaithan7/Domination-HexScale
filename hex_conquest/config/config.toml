@@ -30,6 +30,8 @@ active         = true
 or_depart      = 2500
 soldats_depart = 2500
 reflexion_s    = 1.5    # elle decide toutes les 1.5 s de jeu
+amelioration_s = 3.0    # toutes les 3 s, chaque IA monte UNE ville d'un niveau, sans payer
+                        # (Settings : lente 5 s, normale 3 s, rapide 1 s)
 marge_attaque  = 1.15   # elle attaque seulement si elle a 15% de plus que la defense
 fractions      = [0.1, 0.5] # elle envoie 10% OU 50% des soldats de la ville qui attaque :
                             # la plus petite part qui suffit pour gagner (jamais au hasard)

@@ -1,5 +1,6 @@
-//! IA (jusqu'a 4) en chacun pour soi : chaque IA ameliore ses villes des qu'elle a l'or
-//! et envahit les villes qu'elle est sure de prendre : neutres, joueur ET autres IA.
+//! IA (jusqu'a 10) en chacun pour soi : chaque IA envahit les villes qu'elle est sure de prendre
+//! (neutres, joueur ET autres IA), et monte une ville d'un niveau a rythme fixe, sans payer
+//! (toutes les 5 s en lente, 3 s en normale, 1 s en rapide).
 //!
 //! Taille des attaques (reflechie, jamais au hasard) :
 //! - l'IA envoie 10% OU 50% des soldats de la ville qui attaque : la plus petite part qui
@@ -24,12 +25,28 @@ impl Jeu {
         }
     }
 
+    /// Toutes les `amelioration_s` secondes (lente 5 s, normale 3 s, rapide 1 s) :
+    /// chaque IA monte d'un niveau sa ville la plus basse, SANS payer (elle ne regarde pas son or).
+    /// Niveau 10 max ; a egalite, la ville la plus proche de sa capitale d'abord.
+    pub(crate) fn ia_monter_un_niveau(&mut self) {
+        for id in 0..self.nb_ia {
+            let moi = Proprio::Ia(id);
+            let max = self.niveau_max(moi);
+            let capitale = self.villes[self.ia_capitales[id]].case;
+            let ville = (0..self.villes.len())
+                .filter(|&i| self.villes[i].proprio == moi && self.villes[i].level < max)
+                .min_by_key(|&i| (self.villes[i].level, capitale.distance(self.villes[i].case)));
+            if let Some(i) = ville {
+                self.villes[i].level += 1;
+            }
+        }
+    }
+
     fn ia_penser_une(&mut self, id: usize) {
         let moi = Proprio::Ia(id);
-        // 1. Ameliorer ses villes quand elle peut (la moins chere d'abord, niveau 10 max).
-        self.ameliorer_tout(moi);
+        // (les ameliorations se font a part, au rythme fixe de `ia_monter_un_niveau`)
 
-        // 2. Attaquer, dans la limite des attaques simultanees.
+        // Attaquer, dans la limite des attaques simultanees.
         let max = self.cfg.ia.attaques_max;
         let marge = self.cfg.ia.marge_attaque.max(1.0);
         let mut fractions: Vec<f64> = self.cfg.ia.fractions.iter().map(|f| f.clamp(0.01, 1.0)).collect();
@@ -98,6 +115,33 @@ mod tests {
         assert_eq!(duel(5000.0), Some(2500.0), "10% = 500 trop peu -> 50%");
         assert_eq!(duel(2000.0), None, "50% = 1000 ne bat pas 1010 x 1.15 -> pas d'attaque");
         assert_eq!(duel(12000.0), Some(1200.0), "10% = 1200 : bat la defense et fait le minimum");
+    }
+
+    #[test]
+    fn ia_monte_un_niveau_a_rythme_fixe_sans_payer() {
+        for (vitesse, periode) in [(0usize, 5.0), (1, 3.0), (2, 1.0)] {
+            let (mut cfg, _) = Config::charger();
+            cfg.carte.seed = 42;
+            crate::reglages::Reglages { vitesse_ia: vitesse, ..Default::default() }.appliquer(&mut cfg);
+            let mut j = Jeu::nouveau(cfg, 1);
+            j.or_ia[0] = 0.0; // sans un sou
+            j.villes[1].soldats = 0.0; // et sans attaquer
+            let ticks = (periode * 64.0) as usize;
+            for _ in 0..ticks - 2 {
+                j.tick();
+            }
+            assert_eq!(j.villes[1].level, 1, "pas encore ({periode} s)");
+            for _ in 0..4 {
+                j.tick();
+            }
+            assert_eq!(j.villes[1].level, 2, "+1 niveau apres {periode} s, gratuitement");
+            assert!(j.or_ia[0] >= periode - 0.1, "l'or n'est pas depense");
+            // plafond : niveau 10
+            for _ in 0..(ticks * 20) {
+                j.tick();
+            }
+            assert_eq!(j.villes[1].level, 10);
+        }
     }
 
     #[test]
