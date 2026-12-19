@@ -334,7 +334,7 @@ impl Jeu {
         let mut noms: Vec<&str> = NOMS.to_vec();
         alea.melanger(&mut noms);
         let niv_neutre = self.cfg.jeu.niveau_neutre.max(1);
-        let villes = centres
+        let villes: Vec<Ville> = centres
             .into_iter()
             .enumerate()
             .map(|(i, case)| {
@@ -349,6 +349,7 @@ impl Jeu {
             })
             .collect();
 
+        self.regions = carte.regions(&villes.iter().map(|v: &Ville| v.case).collect::<Vec<_>>());
         self.carte = carte;
         self.villes = villes;
         self.archipel = Some(archipel);

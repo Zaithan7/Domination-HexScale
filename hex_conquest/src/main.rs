@@ -33,6 +33,10 @@ const C_MONTAGNE_BORD: Color = Color::new(0.42, 0.42, 0.44, 1.0);
 const VITESSES: [f64; 4] = [1.0, 2.0, 3.0, 5.0];
 /// Duree de l'animation de dezoom (secondes).
 const DUREE_DEZOOM: f64 = 2.2;
+/// Calque de nation par-dessus les regions : 50 % de transparence.
+const OPACITE_NATION: f32 = 0.5;
+const C_FRONTIERE_REGION: Color = Color::new(0.08, 0.12, 0.08, 0.35);
+const C_FRONTIERE_NATION: Color = Color::new(0.04, 0.04, 0.06, 0.85);
 const C_NEUTRE: Color = Color::new(0.62, 0.62, 0.66, 1.0);
 const C_UI: Color = Color::new(0.08, 0.09, 0.12, 0.92);
 
@@ -410,6 +414,14 @@ impl Etat {
             };
             draw_poly(p.x, p.y, 6, r, 30.0, fond);
             draw_poly_lines(p.x, p.y, 6, r, 30.0, (1.2 * z).max(0.6), bord);
+            // calque de nation : la couleur du proprietaire de la region, a 50 %
+            if let Some(i) = self.jeu.region_de(c) {
+                let proprio = self.jeu.villes[i].proprio;
+                if proprio != Proprio::Neutre {
+                    let col = couleur(&self.jeu, proprio);
+                    draw_poly(p.x, p.y, 6, r, 30.0, Color::new(col.r, col.g, col.b, OPACITE_NATION));
+                }
+            }
             if self.jeu.carte.terrain(c) == Terrain::Montagne {
                 // petit sommet enneige
                 let h = r * 0.55;
@@ -417,6 +429,8 @@ impl Etat {
                 draw_triangle(vec2(p.x, p.y - h), vec2(p.x - h * 0.35, p.y - h * 0.4), vec2(p.x + h * 0.35, p.y - h * 0.4), Color::new(0.95, 0.95, 0.97, 1.0));
             }
         }
+
+        self.dessiner_frontieres();
 
         // apercu de l'attaque (chemin qui contourne l'ocean)
         if let (Some(src), Some(dst)) = (self.ui.selection, self.ui.survol) {
@@ -477,6 +491,41 @@ impl Etat {
         self.dessiner_barre();
         self.dessiner_panneau();
         self.dessiner_rapports();
+    }
+
+    /// Frontieres : un trait fin entre deux regions, un trait epais entre deux nations.
+    fn dessiner_frontieres(&self) {
+        let t = self.taille();
+        let z = self.cam.zoom;
+        let r = t * z;
+        for c in self.jeu.carte.toutes_les_cases() {
+            let Some(i) = self.jeu.region_de(c) else { continue };
+            let (x, y) = c.centre(t);
+            let p = self.cam.vers_ecran(x, y);
+            if p.x < -r * 2.0 || p.y < -r * 2.0 || p.x > screen_width() + r * 2.0 || p.y > screen_height() + r * 2.0 {
+                continue;
+            }
+            for v in c.voisins() {
+                // chaque bord une seule fois
+                if (v.row, v.col) < (c.row, c.col) {
+                    continue;
+                }
+                let Some(k) = self.jeu.region_de(v) else { continue };
+                if k == i {
+                    continue;
+                }
+                let (vx, vy) = v.centre(t);
+                let q = self.cam.vers_ecran(vx, vy);
+                // le bord commun : au milieu des deux centres, perpendiculaire, longueur = rayon
+                let milieu = (p + q) / 2.0;
+                let dir = (q - p).normalize_or_zero();
+                let perp = vec2(-dir.y, dir.x) * r / 2.0;
+                let (a, b) = (milieu - perp, milieu + perp);
+                let nation = self.jeu.villes[i].proprio != self.jeu.villes[k].proprio;
+                let (col, ep) = if nation { (C_FRONTIERE_NATION, (3.0 * z).max(1.5)) } else { (C_FRONTIERE_REGION, (1.5 * z).max(0.8)) };
+                draw_line(a.x, a.y, b.x, b.y, ep, col);
+            }
+        }
     }
 
     fn dessiner_chemin(&self, ch: &[Case], depuis: usize, col: Color, ep: f32) {

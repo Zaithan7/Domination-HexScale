@@ -137,6 +137,8 @@ pub struct Jeu {
     pub attaque_min_ia: f64,
     /// Some(..) quand on a dezoome sur l'archipel (les armees passent par les ponts).
     pub archipel: Option<Archipel>,
+    /// Region de chaque case (index de la ville la plus proche par la terre), voir `Carte::regions`.
+    pub regions: Vec<Option<usize>>,
     /// Couleur de nation du joueur (index dans `couleurs::PALETTE`).
     pub couleur_joueur: usize,
     /// Couleur de chaque IA : jamais celle du joueur, les plus differentes d'abord.
@@ -238,6 +240,7 @@ impl Jeu {
             }
             let or = cfg.jeu.or_depart;
             let attaque_min_ia = cfg.ia.attaque_min;
+            let regions = carte.regions(&villes.iter().map(|v| v.case).collect::<Vec<_>>());
             let or_ia = vec![cfg.ia.or_depart; nb_ia];
             return Jeu {
                 cfg,
@@ -259,6 +262,7 @@ impl Jeu {
                 attaque_min_ia,
                 mult: 1.0,
                 archipel: None,
+                regions,
                 couleur_joueur: couleur,
                 couleurs_ia: couleurs,
             };
@@ -268,6 +272,14 @@ impl Jeu {
     /// "IA rouge", "IA jaune"...
     pub fn nom_ia(&self, id: usize) -> String {
         nom_couleur_ia(&self.couleurs_ia, id)
+    }
+
+    /// Ville dont la region contient la case `c` (None pour l'ocean).
+    pub fn region_de(&self, c: Case) -> Option<usize> {
+        if !self.carte.dans(c) {
+            return None;
+        }
+        self.regions[(c.row * self.carte.largeur + c.col) as usize]
     }
 
     pub fn dt_tick(&self) -> f64 {
@@ -770,6 +782,19 @@ mod tests {
             for w in ch.windows(2) {
                 assert_eq!(w[0].distance(w[1]), 1);
             }
+        }
+    }
+
+    #[test]
+    fn chaque_ville_a_sa_region() {
+        let j = jeu_test();
+        for (i, v) in j.villes.iter().enumerate() {
+            assert_eq!(j.region_de(v.case), Some(i), "la case de la ville est dans sa region");
+        }
+        // toute la terre est rattachee a une ville, l'ocean a aucune
+        for c in j.carte.toutes_les_cases() {
+            let terre = j.carte.terrain(c) != crate::carte::Terrain::Ocean;
+            assert_eq!(j.region_de(c).is_some(), terre);
         }
     }
 

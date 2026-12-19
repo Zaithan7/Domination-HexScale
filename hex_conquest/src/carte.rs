@@ -197,6 +197,31 @@ impl Carte {
         }
     }
 
+    /// Regions : chaque case de terre (plaine ou montagne) est rattachee a la ville
+    /// la plus proche en marchant sur la terre (`sources` = cases des villes).
+    /// Renvoie, pour chaque case, l'index de la ville de sa region (None = ocean).
+    pub fn regions(&self, sources: &[Case]) -> Vec<Option<usize>> {
+        let idx = |c: Case| (c.row * self.largeur + c.col) as usize;
+        let mut region = vec![None; self.cases.len()];
+        let mut file = VecDeque::new();
+        for (i, &c) in sources.iter().enumerate() {
+            if self.dans(c) && region[idx(c)].is_none() {
+                region[idx(c)] = Some(i);
+                file.push_back(c);
+            }
+        }
+        while let Some(c) = file.pop_front() {
+            let r = region[idx(c)];
+            for v in c.voisins() {
+                if self.dans(v) && self.terrain(v) != Terrain::Ocean && region[idx(v)].is_none() {
+                    region[idx(v)] = r;
+                    file.push_back(v);
+                }
+            }
+        }
+        region
+    }
+
     pub fn nb_plaines(&self) -> usize {
         self.cases.iter().filter(|t| **t == Terrain::Plaine).count()
     }
