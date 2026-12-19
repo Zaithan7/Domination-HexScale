@@ -30,7 +30,10 @@ or_depart      = 2500
 soldats_depart = 2500
 reflexion_s    = 1.5    # elle decide toutes les 1.5 s de jeu
 marge_attaque  = 1.15   # elle attaque seulement si elle a 15% de plus que la defense
-reserve        = 0.2    # elle garde 20% de ses soldats dans chaque ville
+fractions      = [0.1, 0.5] # elle envoie 10% OU 50% des soldats de la ville qui attaque :
+                            # la plus petite part qui suffit pour gagner (jamais au hasard)
+attaque_min    = 1000   # une attaque fait au moins 1000 soldats sur l'ile
+                        # (sur l'archipel : le total de tes troupes a la fin de l'ile)
 attaques_max   = 3      # max 3 armees bleues en route en meme temps
 # Elle vise en priorite les villes les plus proches de sa capitale.
 

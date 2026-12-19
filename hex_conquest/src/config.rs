@@ -26,13 +26,14 @@ pub struct IaConfig {
     pub soldats_depart: f64,
     pub reflexion_s: f64,    // l'IA decide toutes les X secondes de jeu
     pub marge_attaque: f64,  // n'attaque que si ses soldats >= defense x marge
-    pub reserve: f64,        // part des soldats gardee en defense (0.2 = 20%)
+    pub fractions: Vec<f64>, // parts de la ville envoyees : la plus petite qui suffit (0.1 puis 0.5)
+    pub attaque_min: f64,    // une attaque d'IA fait au moins ce nombre de soldats (echelle ile)
     pub attaques_max: usize, // nombre max d'armees bleues en route en meme temps
 }
 
 impl Default for IaConfig {
     fn default() -> Self {
-        IaConfig { active: true, or_depart: 2500.0, soldats_depart: 2500.0, reflexion_s: 1.5, marge_attaque: 1.15, reserve: 0.2, attaques_max: 3 }
+        IaConfig { active: true, or_depart: 2500.0, soldats_depart: 2500.0, reflexion_s: 1.5, marge_attaque: 1.15, fractions: vec![0.1, 0.5], attaque_min: 1000.0, attaques_max: 3 }
     }
 }
 

@@ -127,6 +127,9 @@ pub struct Jeu {
     /// Echelle des valeurs : 1 sur l'ile. Sur l'archipel, production, soldats, or et couts
     /// sont multiplies par ce facteur (= le rendement de toutes tes villes de l'ile).
     pub mult: f64,
+    /// Taille minimale d'une attaque d'IA : `ia.attaque_min` sur l'ile,
+    /// puis le total des troupes du joueur a la fin de l'ile sur l'archipel.
+    pub attaque_min_ia: f64,
     /// Some(..) quand on a dezoome sur l'archipel (les armees passent par les ponts).
     pub archipel: Option<Archipel>,
 }
@@ -215,6 +218,7 @@ impl Jeu {
                 villes.push(ville);
             }
             let or = cfg.jeu.or_depart;
+            let attaque_min_ia = cfg.ia.attaque_min;
             let or_ia = vec![cfg.ia.or_depart; nb_ia];
             return Jeu {
                 cfg,
@@ -233,6 +237,7 @@ impl Jeu {
                 auto_level: false,
                 ia_chrono: 0.0,
                 ia_capitales: (1..=nb_ia).collect(),
+                attaque_min_ia,
                 mult: 1.0,
                 archipel: None,
             };

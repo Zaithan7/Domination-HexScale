@@ -307,6 +307,9 @@ impl Jeu {
             return Err("Conquiers d'abord toute l'ile".into());
         }
         let nb_villes = self.nb_villes_joueur();
+        // total des troupes du joueur a la fin de l'ile (villes + armees en route)
+        let troupes_fin: f64 = self.villes.iter().filter(|v| v.proprio == Proprio::Joueur).map(|v| v.soldats).sum::<f64>()
+            + self.armees.iter().filter(|a| a.proprio == Proprio::Joueur).map(|a| a.soldats).sum::<f64>();
         let prod_base: f64 = self
             .villes
             .iter()
@@ -350,6 +353,7 @@ impl Jeu {
         self.villes = villes;
         self.archipel = Some(archipel);
         self.mult = mult;
+        self.attaque_min_ia = troupes_fin.floor().max(1.0);
         self.armees.clear();
         self.or = self.cfg.jeu.or_depart * mult;
         self.or_ia = vec![self.cfg.ia.or_depart * mult; nb_ia];
@@ -411,7 +415,10 @@ mod tests {
     fn rendement_garde_et_ratio() {
         let mut j = ile_gagnee(5, 2);
         let (u_avant, g_avant) = j.prod_totale();
+        let troupes: f64 = j.villes.iter().map(|v| v.soldats).sum();
+        assert_eq!(j.attaque_min_ia, 1000.0, "sur l'ile : 1000 minimum");
         j.passer_archipel().unwrap();
+        assert_eq!(j.attaque_min_ia, troupes.floor(), "sur l'archipel : total des troupes a la fin de l'ile");
         let (u_apres, g_apres) = j.prod_totale();
         assert!((u_avant - u_apres).abs() < 1e-6, "meme production de soldats ({u_avant} -> {u_apres})");
         assert!((g_avant - g_apres).abs() < 1e-6, "meme production d'or");
@@ -455,8 +462,10 @@ mod tests {
     fn ia_joue_sur_l_archipel() {
         let mut j = ile_gagnee(11, 4);
         j.passer_archipel().unwrap();
+        let min = j.attaque_min_ia;
         for _ in 0..(64 * 600) {
             j.tick();
+            assert!(j.armees.iter().all(|a| a.proprio == Proprio::Joueur || a.soldats >= min));
         }
         let prises = (0..4).map(|id| j.nb_villes(Proprio::Ia(id))).sum::<usize>();
         assert!(prises > 4, "les IA doivent conquerir des iles ({prises})");
