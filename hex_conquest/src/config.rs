@@ -105,7 +105,7 @@ pub struct CommandantConfig {
     pub xp_facteur: f64,        // chaque point suivant coute xp_facteur fois plus
     pub pct_par_point: u32,     // 1 point = +5%
     pub bonus_max: u32,         // max par bonus (en %)
-    pub xp_par_soldat_tue: f64, // XP par soldat ennemi tue
+    pub xp_par_soldat_tue: f64, // XP par soldat mort (les tiens et ceux d'en face) dans un combat ou tu es
     pub xp_par_conquete: f64,   // XP par conquete (x niveau de la ville)
 }
 
@@ -116,8 +116,8 @@ impl Default for CommandantConfig {
             xp_facteur: 1.5,
             pct_par_point: 5,
             bonus_max: 50,
-            xp_par_soldat_tue: 0.1,
-            xp_par_conquete: 50.0,
+            xp_par_soldat_tue: 1.0,
+            xp_par_conquete: 0.0,
         }
     }
 }

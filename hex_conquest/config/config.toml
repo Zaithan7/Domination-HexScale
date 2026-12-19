@@ -84,8 +84,8 @@ xp_base           = 100
 xp_facteur        = 1.5
 pct_par_point     = 5
 bonus_max         = 50    # maximum par bonus (%)
-xp_par_soldat_tue = 0.1   # XP gagnee par soldat ennemi tue (attaque ou defense)
-xp_par_conquete   = 50    # XP par ville prise, x niveau de la ville
+xp_par_soldat_tue = 1     # XP par soldat mort dans un combat ou tu es : les tiens ET ceux d'en face
+xp_par_conquete   = 0     # XP bonus par ville prise (x niveau de la ville) : 0 = seulement les morts
 
 # ---------------------------------------------------------------------
 #  Stats des villes par niveau

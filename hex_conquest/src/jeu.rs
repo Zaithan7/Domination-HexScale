@@ -375,9 +375,11 @@ impl Jeu {
         let stats = self.cfg.niveau(self.villes[a.cible].level);
         let rempart = stats.rempart;
         let mult = stats.multiplicateur_defense();
-        // sur l'archipel les armees sont x mult : l'XP par soldat est divisee d'autant
-        let xp_soldat = self.cfg.commandant.xp_par_soldat_tue / self.mult;
+        // XP : chaque soldat mort dans un combat ou tu es (les tiens ET ceux d'en face) = 1 XP
+        let xp_soldat = self.cfg.commandant.xp_par_soldat_tue;
         let xp_conquete = self.cfg.commandant.xp_par_conquete;
+        let joueur_implique = a.proprio == Proprio::Joueur || self.villes[a.cible].proprio == Proprio::Joueur;
+        let morts;
         let def_proprio = self.villes[a.cible].proprio;
         let v = &mut self.villes[a.cible];
         let (nom, level) = (v.nom.clone(), v.level);
@@ -397,6 +399,7 @@ impl Jeu {
             // Survivants : puissance restante ramenee en soldats.
             let survivants = (attaque - defense) / (1.0 + a.bonus_degats);
             let tues_def = v.soldats;
+            morts = tues_def + (a.soldats - survivants).max(0.0);
             v.proprio = a.proprio;
             v.soldats = survivants;
             match (a.proprio, def_proprio) {
@@ -408,12 +411,11 @@ impl Jeu {
                         ),
                         Ton::Bon,
                     );
-                    self.gagner_xp(tues_def * xp_soldat + xp_conquete * level as f64);
+                    self.gagner_xp(xp_conquete * level as f64);
                 }
                 (Proprio::Ia(k), Proprio::Joueur) => {
                     let txt = format!("L'{} a pris ta ville {nom} ({} att vs {} def)", self.nom_ia(k).to_uppercase(), attaque as i64, defense as i64);
                     self.rapport(txt, Ton::Mauvais);
-                    self.gagner_xp((a.soldats - survivants) * xp_soldat);
                 }
                 (Proprio::Ia(k), Proprio::Ia(m)) => {
                     self.rapport(format!("L'{} a pris {nom} a l'{}", self.nom_ia(k), self.nom_ia(m)), Ton::Info);
@@ -429,6 +431,7 @@ impl Jeu {
             let pertes_def = (attaque / mult).min(v.soldats);
             let def_avant = v.soldats;
             v.soldats -= pertes_def;
+            morts = pertes_def + a.soldats;
             match (a.proprio, def_proprio) {
                 (Proprio::Joueur, _) => {
                     self.rapport(
@@ -441,11 +444,9 @@ impl Jeu {
                         ),
                         Ton::Mauvais,
                     );
-                    self.gagner_xp(pertes_def * xp_soldat);
                 }
                 (Proprio::Ia(k), Proprio::Joueur) => {
                     self.rapport(format!("{nom} a repousse l'{} ({} att vs {} def)", self.nom_ia(k), attaque as i64, defense as i64), Ton::Bon);
-                    self.gagner_xp(a.soldats * xp_soldat);
                 }
                 _ => {}
             }
@@ -453,6 +454,9 @@ impl Jeu {
             if let Proprio::Ia(k) = a.proprio {
                 self.verifier_elimination(k);
             }
+        }
+        if joueur_implique {
+            self.gagner_xp(morts * xp_soldat);
         }
         // Ville capturee (par le joueur ou une IA, IA contre IA comprise) : -3 niveaux, niveau 1 minimum.
         // (les renforts sont sortis plus haut : si l'attaquant possede la ville, c'est une capture)
@@ -891,6 +895,32 @@ mod tests {
         j.tick();
         j.tick();
         assert!(j.armees.is_empty(), "arrivee apres {cases} cases x 3 s");
+    }
+
+    #[test]
+    fn xp_un_par_soldat_mort_des_deux_camps() {
+        let mut j = jeu_test();
+        j.cfg.commandant.xp_base = 1e12; // pas de passage de niveau pendant le test
+        let armee = |proprio, soldats, cible| Armee { proprio, soldats, depart: 0, cible, chemin: vec![], temps: 0.0, bonus_degats: 0.0, sec_par_case: 3.0 };
+        // ta ville niveau 1 (rempart +1 %) : 1000 soldats ; l'IA attaque avec 600 -> repoussee
+        let tienne = 0;
+        j.villes[tienne].level = 1;
+        j.villes[tienne].soldats = 1000.0;
+        let ia = j.villes.iter().position(|v| v.proprio == Proprio::Ia(0)).unwrap();
+        j.resoudre_arrivee(armee(Proprio::Ia(0), 600.0, tienne));
+        let morts_def = 1000.0 - j.villes[tienne].soldats;
+        assert!((j.commandant.xp - (600.0 + morts_def)).abs() < 1e-6, "600 attaquants + {morts_def} des tiens");
+        // un combat IA contre neutre ne te rapporte rien
+        let xp = j.commandant.xp;
+        let neutre = j.villes.iter().position(|v| v.proprio == Proprio::Neutre).unwrap();
+        j.resoudre_arrivee(armee(Proprio::Ia(0), 500.0, neutre));
+        assert_eq!(j.commandant.xp, xp);
+        // tu prends une ville de l'IA : ses defenseurs ET tes pertes comptent
+        j.villes[ia].level = 1;
+        j.villes[ia].soldats = 1000.0;
+        j.resoudre_arrivee(armee(Proprio::Joueur, 3000.0, ia));
+        let pertes = 3000.0 - j.villes[ia].soldats;
+        assert!((j.commandant.xp - xp - (1000.0 + pertes)).abs() < 1e-6);
     }
 
     #[test]
