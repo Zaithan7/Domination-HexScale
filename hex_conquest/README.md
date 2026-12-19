@@ -28,6 +28,7 @@ cargo build --release --target x86_64-pc-windows-gnu
 - **5 emplacements** : Casque (XP), Plastron (défense), Arme (dégâts), Pantalon (revenus), Bottes (vitesse).
 - **8 raretés** : blanc 5 %, vert 10 %, bleu 15 %, jaune 20 %, rose 30 %, violet 45 %, rouge 65 %, noir 100 %.
 - **Coffres** : un coffre apparaît régulièrement sur un lieu ennemi ; prends le lieu pour l'ouvrir. La Chance améliore les tirages, et à 100 un coffre donne 3 objets.
+- **Recyclage** : clic droit sur un objet de l'inventaire pour le changer en pièces orange (Blanc 1 … Noir 8). Avec les pièces, achète un coffre : 10, 13, 15, 17, 20, 25, 30, 35, 50, 60, 75, 90, puis 100.
 
 ## Échelles
 
