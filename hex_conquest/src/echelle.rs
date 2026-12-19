@@ -14,8 +14,68 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use crate::alea::Alea;
-use crate::carte::Case;
+use crate::carte::{Carte, Case, Terrain};
 use crate::jeu::{Jeu, Proprio, Ton, Ville, NOMS};
+
+/// Distance monde entre deux cases voisines (taille 1).
+const CASE: f32 = 1.732_050_8;
+
+/// L'empreinte de la carte que tu viens de conquerir : sa forme et ses lieux.
+/// Elle sert a dessiner ta nouvelle capitale a la forme de ta conquete, et a l'animation.
+#[derive(Clone)]
+pub struct Empreinte {
+    pub carte: Carte,
+    pub lieux: Vec<Case>,
+    /// Centre de la terre (monde, taille 1).
+    pub centre: (f32, f32),
+    /// Plus grande dimension de la terre (monde, taille 1).
+    pub etendue: f32,
+}
+
+impl Empreinte {
+    pub fn depuis(carte: &Carte, lieux: &[Case]) -> Empreinte {
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for c in carte.toutes_les_cases().filter(|c| carte.terrain(*c) != Terrain::Ocean) {
+            let (x, y) = c.centre(1.0);
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+        if x0 > x1 {
+            (x0, y0, x1, y1) = (0.0, 0.0, 1.0, 1.0);
+        }
+        Empreinte {
+            carte: carte.clone(),
+            lieux: lieux.to_vec(),
+            centre: ((x0 + x1) / 2.0, (y0 + y1) / 2.0),
+            etendue: (x1 - x0).max(y1 - y0) + CASE,
+        }
+    }
+
+    /// Facteur de reduction pour que l'empreinte tienne dans un rayon de `rayon` cases.
+    pub fn echelle_pour(&self, rayon: f32) -> f32 {
+        2.0 * rayon * CASE / self.etendue
+    }
+
+    /// Terrain de l'ancienne carte sous le point (dx, dy) de la nouvelle carte
+    /// (monde, taille 1, relatif au centre de ta capitale), reduite d'un facteur `s`.
+    pub fn terrain_a(&self, dx: f32, dy: f32, s: f32) -> Terrain {
+        let (x, y) = (self.centre.0 + dx / s, self.centre.1 + dy / s);
+        self.carte.terrain(Case::depuis_monde(x, y, 1.0))
+    }
+
+    /// Ou tombe un point de l'ancienne carte (monde, taille 1) dans la nouvelle.
+    pub fn vers_nouveau(&self, p: (f32, f32), centre_nouveau: (f32, f32), s: f32) -> (f32, f32) {
+        (centre_nouveau.0 + (p.0 - self.centre.0) * s, centre_nouveau.1 + (p.1 - self.centre.1) * s)
+    }
+}
+
+/// Le dernier dezoom : l'ancienne carte, et ou elle tombe dans la nouvelle (ta capitale).
+pub struct Transition {
+    pub empreinte: Empreinte,
+    /// Centre de ta capitale dans la nouvelle carte (monde, taille 1).
+    pub centre_nouveau: (f32, f32),
+    /// Facteur de reduction ancienne carte -> nouvelle.
+    pub echelle: f32,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Echelle {
@@ -226,10 +286,12 @@ impl Jeu {
             _ => self.cfg.continent.territoires_total,
         }
         .max(nb_ia + 2);
+        // la carte conquise : ta capitale en reprendra la forme (archipel), l'animation la reduira dedans
+        let empreinte = Empreinte::depuis(&self.carte, &self.villes.iter().map(|v| v.case).collect::<Vec<_>>());
         let mut tirage = None;
         for _ in 0..200 {
             tirage = match suivante {
-                Echelle::Archipel => crate::archipel::generer(&self.cfg.archipel, nb, nb_ia, &mut alea),
+                Echelle::Archipel => crate::archipel::generer(&self.cfg.archipel, nb, nb_ia, Some(&empreinte), &mut alea),
                 _ => crate::continent::generer(&self.cfg.continent, nb, nb_ia, &mut alea),
             };
             if tirage.is_some() {
@@ -238,8 +300,33 @@ impl Jeu {
         }
         let (carte, centres, liaisons) = tirage.ok_or(format!("Impossible de generer {} (carte trop petite ?)", suivante.nom()))?;
 
-        let mut noms: Vec<&str> = NOMS.to_vec();
+        // ta nation garde le nom de sa toute premiere capitale
+        let mut noms: Vec<&str> = NOMS.iter().copied().filter(|n| *n != self.nom_capitale).collect();
         alea.melanger(&mut noms);
+        noms.insert(0, &self.nom_capitale);
+
+        // Ou tombe l'ancienne carte : ton ile a la forme conquise (archipel),
+        // ou le coeur de ton territoire (continent).
+        let regions = carte.regions(&centres);
+        let idx = |c: Case| (c.row * carte.largeur + c.col) as usize;
+        let rayon = match suivante {
+            Echelle::Archipel => self.cfg.archipel.rayon_capitale.max(2) as f32,
+            _ => {
+                let r = carte.toutes_les_cases().filter(|c| regions[idx(*c)] == Some(0)).map(|c| c.distance(centres[0])).max().unwrap_or(3);
+                (r as f32 * 0.8).max(2.0)
+            }
+        };
+        let s = empreinte.echelle_pour(rayon);
+        let centre_nouveau = centres[0].centre(1.0);
+        // souvenirs : tes anciens lieux, en points sur ta capitale
+        let mut souvenirs: Vec<Case> = Vec::new();
+        for &v in &empreinte.lieux {
+            let (x, y) = empreinte.vers_nouveau(v.centre(1.0), centre_nouveau, s);
+            let c = Case::depuis_monde(x, y, 1.0);
+            if carte.dans(c) && regions[idx(c)] == Some(0) && c != centres[0] && !souvenirs.contains(&c) {
+                souvenirs.push(c);
+            }
+        }
         let niv_neutre = self.cfg.jeu.niveau_neutre.max(1);
         let villes: Vec<Ville> = centres
             .into_iter()
@@ -257,7 +344,9 @@ impl Jeu {
             .collect();
 
         let ancienne = self.echelle;
-        self.regions = carte.regions(&villes.iter().map(|v| v.case).collect::<Vec<_>>());
+        self.regions = regions;
+        self.souvenirs = souvenirs;
+        self.transition = Some(Transition { empreinte, centre_nouveau, echelle: s });
         self.carte = carte;
         self.villes = villes;
         self.liaisons = Some(liaisons);
@@ -273,9 +362,10 @@ impl Jeu {
         self.ia_chrono_niveau = 0.0;
         self.rapport(
             format!(
-                "DEZOOM vers {} : ta capitale produit autant que tes {nb_lieux} {} d'avant (echelle x{})",
+                "DEZOOM vers {} : tes {nb_lieux} {} deviennent {} (meme production, echelle x{})",
                 suivante.nom(),
                 ancienne.lieux().to_lowercase(),
+                self.villes[0].nom.replace(" (capitale)", ""),
                 mult.round()
             ),
             Ton::Bon,

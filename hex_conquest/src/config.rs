@@ -50,11 +50,12 @@ pub struct ArchipelConfig {
     pub distance_min_iles: i32,  // distance minimale (en cases) entre deux iles
     pub ponts_max: usize,        // ponts max par ile (6 = un par cote de l'hexagone)
     pub ponts_retires_pct: f32,  // % de ponts retires au hasard (plus de passages obliges)
+    pub rayon_capitale: i32,     // rayon (en cases) de ton ile de depart, a la forme de l'ile conquise
 }
 
 impl Default for ArchipelConfig {
     fn default() -> Self {
-        ArchipelConfig { largeur: 76, hauteur: 50, iles_total: 25, distance_min_iles: 8, ponts_max: 6, ponts_retires_pct: 30.0 }
+        ArchipelConfig { largeur: 82, hauteur: 54, iles_total: 25, distance_min_iles: 8, ponts_max: 6, ponts_retires_pct: 30.0, rayon_capitale: 6 }
     }
 }
 

@@ -140,6 +140,12 @@ pub struct Jeu {
     pub echelle: Echelle,
     /// A partir de l'archipel : les liaisons (ponts, frontieres) par ou passent les armees.
     pub liaisons: Option<Liaisons>,
+    /// Nom de ta toute premiere capitale : ta nation le garde a chaque echelle ("Ile Drakmor"...).
+    pub nom_capitale: String,
+    /// Tes lieux de l'echelle d'avant, en petits points sur ta capitale (souvenir de ta conquete).
+    pub souvenirs: Vec<Case>,
+    /// Le dernier dezoom : l'ancienne carte et ou elle tombe dans la nouvelle (pour l'animation).
+    pub transition: Option<crate::echelle::Transition>,
     /// Region de chaque case (index de la ville la plus proche par la terre), voir `Carte::regions`.
     pub regions: Vec<Option<usize>>,
     /// Couleur de nation du joueur (index dans `couleurs::PALETTE`).
@@ -243,6 +249,7 @@ impl Jeu {
             }
             let or = cfg.jeu.or_depart;
             let attaque_min_ia = cfg.ia.attaque_min;
+            let nom_capitale = noms.first().map(|s| s.to_string()).unwrap_or_default();
             let regions = carte.regions(&villes.iter().map(|v| v.case).collect::<Vec<_>>());
             let or_ia = vec![cfg.ia.or_depart; nb_ia];
             return Jeu {
@@ -267,6 +274,9 @@ impl Jeu {
                 mult: 1.0,
                 echelle: Echelle::Ile,
                 liaisons: None,
+                nom_capitale,
+                souvenirs: Vec::new(),
+                transition: None,
                 regions,
                 couleur_joueur: couleur,
                 couleurs_ia: couleurs,

@@ -48,6 +48,21 @@ impl Case {
         Case::new(q + (r - (r & 1)) / 2, r)
     }
 
+    /// Case qui contient le point monde (x, y) (inverse de `centre`).
+    pub fn depuis_monde(x: f32, y: f32, taille: f32) -> Case {
+        let fq = (3f32.sqrt() / 3.0 * x - y / 3.0) / taille;
+        let fr = (2.0 / 3.0 * y) / taille;
+        let fs = -fq - fr;
+        let (mut q, mut r, s) = (fq.round(), fr.round(), fs.round());
+        let (dq, dr, ds) = ((q - fq).abs(), (r - fr).abs(), (s - fs).abs());
+        if dq > dr && dq > ds {
+            q = -r - s;
+        } else if dr > ds {
+            r = -q - s;
+        }
+        Case::depuis_cube(q as i32, r as i32)
+    }
+
     /// Ligne droite de cases de `self` a `o` (incluses), sans trou : sert a tracer les ponts.
     pub fn ligne(self, o: Case) -> Vec<Case> {
         let n = self.distance(o);
@@ -79,6 +94,7 @@ impl Case {
     }
 }
 
+#[derive(Clone)]
 pub struct Carte {
     pub largeur: i32,
     pub hauteur: i32,
@@ -298,4 +314,20 @@ impl Bruit {
 
 fn lisse(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn depuis_monde_inverse_de_centre() {
+        for row in -3..12 {
+            for col in -3..12 {
+                let c = Case::new(col, row);
+                let (x, y) = c.centre(18.0);
+                assert_eq!(Case::depuis_monde(x + 3.0, y - 2.0, 18.0), c);
+            }
+        }
+    }
 }

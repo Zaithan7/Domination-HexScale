@@ -11,7 +11,7 @@
 use crate::alea::Alea;
 use crate::carte::{Carte, Case, Terrain};
 use crate::config::ArchipelConfig;
-use crate::echelle::{Liaison, Liaisons};
+use crate::echelle::{Empreinte, Liaison, Liaisons};
 
 /// Distance monde entre deux cases voisines (taille 1).
 const CASE: f32 = 1.732_050_8;
@@ -67,13 +67,20 @@ fn connexe(n: usize, aretes: &[(usize, usize)]) -> bool {
 /// Genere la carte de l'archipel : `nb_iles` iles (la 0 au joueur, les 1..=nb_ia aux IA,
 /// le plus loin possible), reliees par des ponts qui ne se croisent pas.
 /// Renvoie None si la generation echoue (on reessaie avec un autre tirage).
-pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, alea: &mut Alea) -> Option<(Carte, Vec<Case>, Liaisons)> {
+///
+/// Ton ile (la 0) est au milieu, plus grande (`rayon_capitale`) et, avec une `empreinte`,
+/// a la forme de l'ile que tu viens de conquerir.
+pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, empreinte: Option<&Empreinte>, alea: &mut Alea) -> Option<(Carte, Vec<Case>, Liaisons)> {
     let (l, h) = (cfg.largeur.max(20), cfg.hauteur.max(16));
     let dmin = cfg.distance_min_iles.max(7);
+    let r0 = cfg.rayon_capitale.clamp(2, 8);
     let marge = 4;
+    // rayon max de chaque ile (pour l'ecart entre les ponts et les iles)
+    let rayon_ile = |i: usize| if i == 0 { r0 } else { 3 };
 
-    // 1. Centres des iles, assez espaces.
-    let mut centres: Vec<Case> = Vec::new();
+    // 1. Centres des iles : la tienne au milieu, les autres assez loin d'elle et entre elles.
+    let milieu = Case::new(l / 2, h / 2);
+    let mut centres: Vec<Case> = vec![milieu];
     let mut essais = 0;
     while centres.len() < nb_iles {
         essais += 1;
@@ -84,14 +91,11 @@ pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, alea: &mut Al
             marge + (alea.u64() % (l - 2 * marge) as u64) as i32,
             marge + (alea.u64() % (h - 2 * marge) as u64) as i32,
         );
-        if centres.iter().all(|o| o.distance(c) >= dmin) {
+        if centres.iter().all(|o| o.distance(c) >= dmin) && milieu.distance(c) >= r0 + 3 + 2 {
             centres.push(c);
         }
     }
-    // Le joueur au plus pres du centre (il a le plus de ponts), les IA le plus loin possible.
-    let milieu = Case::new(l / 2, h / 2);
-    let proche = (0..nb_iles).min_by_key(|&i| centres[i].distance(milieu)).unwrap();
-    centres.swap(0, proche);
+    // Les IA le plus loin possible de toi et entre elles.
     for k in 1..=nb_ia {
         let loin = (k..nb_iles)
             .max_by_key(|&i| (0..k).map(|j| centres[j].distance(centres[i])).min().unwrap_or(0))
@@ -122,7 +126,7 @@ pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, alea: &mut Al
         if aretes.iter().any(|&(a, b)| a != i && a != j && b != i && b != j && se_croisent(p[i], p[j], p[a], p[b])) {
             continue;
         }
-        if (0..nb_iles).any(|k| k != i && k != j && dist_point_segment(p[k], p[i], p[j]) < 4.5 * CASE) {
+        if (0..nb_iles).any(|k| k != i && k != j && dist_point_segment(p[k], p[i], p[j]) < (rayon_ile(k) as f32 + 1.5) * CASE) {
             continue;
         }
         let trop_serre = aretes.iter().any(|&(a, b)| {
@@ -160,9 +164,33 @@ pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, alea: &mut Al
     let aretes: Vec<(usize, usize)> = (0..aretes.len()).filter(|&x| !retires[x]).map(|x| aretes[x]).collect();
 
     // 3. Terre de chaque ile : la case centrale + un anneau, puis des bords irreguliers.
+    //    Ton ile : l'ile conquise en reduit (memes cotes, memes montagnes).
     let mut cases = vec![Terrain::Ocean; (l * h) as usize];
     let mut ile_de_case = vec![None; (l * h) as usize];
+    if let Some(e) = empreinte {
+        let c = centres[0];
+        let s = e.echelle_pour(r0 as f32);
+        let (cx, cy) = c.centre(1.0);
+        for row in (c.row - r0)..=(c.row + r0) {
+            for col in (c.col - r0 - 1)..=(c.col + r0 + 1) {
+                let x = Case::new(col, row);
+                if x.distance(c) > r0 || col < 1 || row < 1 || col >= l - 1 || row >= h - 1 {
+                    continue;
+                }
+                let (px, py) = x.centre(1.0);
+                let t = if x.distance(c) <= 1 { Terrain::Plaine } else { e.terrain_a(px - cx, py - cy, s) };
+                if t != Terrain::Ocean {
+                    let k = (row * l + col) as usize;
+                    cases[k] = t;
+                    ile_de_case[k] = Some(0);
+                }
+            }
+        }
+    }
     for (i, &c) in centres.iter().enumerate() {
+        if i == 0 && empreinte.is_some() {
+            continue;
+        }
         let rayon = if i == 0 { 3 } else { 2 + (alea.f32() < 0.5) as i32 };
         for row in (c.row - rayon)..=(c.row + rayon) {
             for col in (c.col - rayon - 1)..=(c.col + rayon + 1) {
@@ -185,7 +213,8 @@ pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, alea: &mut Al
     for p in &ponts {
         for c in &p.cases {
             let k = (c.row * l + c.col) as usize;
-            if ile_de_case[k].is_none() {
+            // pont sur l'ocean, ou passage a travers une montagne de l'ile
+            if ile_de_case[k].is_none() || cases[k] == Terrain::Montagne {
                 cases[k] = Terrain::Plaine;
             }
         }

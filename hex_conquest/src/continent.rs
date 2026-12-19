@@ -13,7 +13,6 @@ use crate::alea::Alea;
 use crate::carte::{Carte, Case, Terrain};
 use crate::config::ContinentConfig;
 use crate::echelle::{Liaison, Liaisons};
-use crate::jeu::placer_villes;
 
 /// Genere le continent : `n` territoires (le 0 au joueur, les 1..=nb_ia aux IA, le plus loin
 /// possible les uns des autres) et leurs frontieres praticables.
@@ -24,10 +23,16 @@ pub fn generer(cfg: &ContinentConfig, n: usize, nb_ia: usize, alea: &mut Alea) -
         return None;
     }
 
-    // 1. Capitales des territoires, bien espacees.
+    // 1. Capitales : la tienne au milieu du continent, avec plus de place autour
+    //    (ton territoire, ou tombe ton archipel conquis, est le plus grand) ; les autres bien espacees.
+    let milieu = Case::new(carte.largeur / 2, carte.hauteur / 2);
+    let toi = carte
+        .toutes_les_cases()
+        .filter(|c| carte.est_plaine(*c) && c.voisins().iter().all(|v| carte.terrain(*v) != Terrain::Ocean))
+        .min_by_key(|c| c.distance(milieu))?;
     let mut dmin = cfg.distance_min_territoires.max(3);
     let mut centres = loop {
-        if let Some(c) = placer_villes(&carte, n, dmin, alea) {
+        if let Some(c) = placer_autour(&carte, toi, n, dmin, dmin + 4, alea) {
             break c;
         }
         if dmin <= 3 {
@@ -100,6 +105,25 @@ pub fn generer(cfg: &ContinentConfig, n: usize, nb_ia: usize, alea: &mut Alea) -
     Some((carte, centres, Liaisons { liens }))
 }
 
+/// Place `n` capitales sur les plaines : la 0 sur `toi`, les autres a `dmin` cases au moins
+/// entre elles et a `dmin_toi` cases au moins de la tienne.
+fn placer_autour(carte: &Carte, toi: Case, n: usize, dmin: i32, dmin_toi: i32, alea: &mut Alea) -> Option<Vec<Case>> {
+    let mut plaines: Vec<Case> = carte.toutes_les_cases().filter(|c| carte.est_plaine(*c)).collect();
+    for _ in 0..20 {
+        alea.melanger(&mut plaines);
+        let mut choisies = vec![toi];
+        for &c in &plaines {
+            if c.distance(toi) >= dmin_toi && choisies.iter().all(|o| o.distance(c) >= dmin) {
+                choisies.push(c);
+                if choisies.len() == n {
+                    return Some(choisies);
+                }
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use crate::config::Config;
@@ -145,6 +169,42 @@ mod tests {
                 assert!(lien.cases.windows(2).all(|w| w[0].distance(w[1]) == 1));
             }
         }
+    }
+
+    #[test]
+    fn ta_nation_garde_son_nom_et_ses_souvenirs() {
+        let (mut cfg, _) = Config::charger();
+        cfg.carte.seed = 12;
+        let mut j = Jeu::nouveau(cfg, 3);
+        let nom = j.villes[0].nom.replace(" (capitale)", "");
+        assert_eq!(j.nom_capitale, nom);
+        for v in j.villes.iter_mut() {
+            v.proprio = Proprio::Joueur;
+        }
+        j.passer_echelle_suivante().unwrap();
+        assert_eq!(j.villes[0].nom, format!("Ile {nom} (capitale)"));
+        assert!(j.villes[1..].iter().all(|v| !v.nom.contains(&nom)), "nom unique");
+        // ton ile est plus grande que les autres et tes anciennes villes y sont en souvenir
+        // terre de l'ile seule (sans les ponts) : pres de son centre
+        let taille = |i: usize| {
+            let r = if i == 0 { 6 } else { 3 };
+            j.carte
+                .toutes_les_cases()
+                .filter(|c| j.region_de(*c) == Some(i) && c.distance(j.villes[i].case) <= r && j.carte.terrain(*c) != crate::carte::Terrain::Ocean)
+                .count()
+        };
+        let tailles: Vec<usize> = (0..j.villes.len()).map(taille).collect();
+        assert!((1..j.villes.len()).all(|i| tailles[0] > tailles[i]), "ton ile est la plus grande : {tailles:?}");
+        assert!(j.souvenirs.len() >= 10, "souvenirs : {}", j.souvenirs.len());
+        assert!(j.souvenirs.iter().all(|c| j.region_de(*c) == Some(0)));
+        let t = j.transition.as_ref().expect("transition pour l'animation");
+        assert_eq!(t.empreinte.lieux.len(), 25);
+        for v in j.villes.iter_mut() {
+            v.proprio = Proprio::Joueur;
+        }
+        j.passer_echelle_suivante().unwrap();
+        assert!(j.villes[0].nom.starts_with("Terres") && j.villes[0].nom.contains(&nom));
+        assert!(!j.souvenirs.is_empty());
     }
 
     #[test]

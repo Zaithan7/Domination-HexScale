@@ -449,6 +449,17 @@ impl Etat {
 
         self.dessiner_frontieres();
 
+        // souvenirs : tes lieux de l'echelle d'avant, en petits points sur ta capitale
+        for c in &self.jeu.souvenirs {
+            let Some(i) = self.jeu.region_de(*c) else { continue };
+            let (x, y) = c.centre(t);
+            let p = self.cam.vers_ecran(x, y);
+            let col = couleur(&self.jeu, self.jeu.villes[i].proprio);
+            draw_circle(p.x, p.y, (r * 0.40).max(3.5), Color::new(0.95, 0.95, 0.9, 0.95));
+            draw_circle(p.x, p.y, (r * 0.32).max(2.6), Color::new(0.08, 0.08, 0.1, 1.0));
+            draw_circle(p.x, p.y, (r * 0.24).max(2.0), col);
+        }
+
         // apercu de l'attaque (chemin qui contourne l'ocean)
         if let (Some(src), Some(dst)) = (self.ui.selection, self.ui.survol) {
             if src != dst {
@@ -1163,6 +1174,15 @@ async fn main() {
                 app.ecran = Ecran::ChoixIa;
             }
             "reglages" => app.ecran = Ecran::Reglages,
+            "transition" => {
+                // ile gagnee, puis dezoom a l'image 20 (HEXC_FRAME = image capturee)
+                let (mut cfg, infos) = Config::charger();
+                app.reglages.appliquer(&mut cfg);
+                let mut etat = Etat::nouveau(cfg, infos, 3, app.reglages.couleur_nation);
+                etat.prendre_tout();
+                app.partie = Some(etat);
+                app.ecran = Ecran::Jeu;
+            }
             "archipel" | "continent" => {
                 let (mut cfg, infos) = Config::charger();
                 app.reglages.appliquer(&mut cfg);
@@ -1187,9 +1207,12 @@ async fn main() {
         loop {
             frame += 1;
             if let (Ecran::Jeu, Some(etat)) = (app.ecran, app.partie.as_mut()) {
-                if frame == 2 {
+                if frame == 2 && ecran != "transition" {
                     etat.ui.vitesse = 5.0;
                     etat.jeu.auto_level = true;
+                }
+                if frame == 20 && ecran == "transition" {
+                    etat.dezoomer();
                 }
                 etat.ui.selection = Some(0);
                 etat.ui.opacite_nation = app.reglages.opacite_nation();
@@ -1198,9 +1221,12 @@ async fn main() {
             } else {
                 app.frame();
             }
-            let fin = match ecran.as_str() {
-                "jeu" | "archipel" | "continent" => 700,
-                _ => 5,
+            let fin = match std::env::var("HEXC_FRAME").ok().and_then(|f| f.parse().ok()) {
+                Some(f) => f,
+                None => match ecran.as_str() {
+                    "jeu" | "archipel" | "continent" | "transition" => 700,
+                    _ => 5,
+                },
             };
             if frame == fin {
                 get_screen_data().export_png(&fichier);
