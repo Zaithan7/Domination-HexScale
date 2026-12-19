@@ -19,6 +19,8 @@ pub struct Config {
     pub continent: ContinentConfig,
     #[serde(default)]
     pub espace: EspaceConfig,
+    #[serde(default)]
+    pub coffres: CoffresConfig,
     pub niveaux: Vec<NiveauConfig>,
 }
 
@@ -107,6 +109,9 @@ pub struct CommandantConfig {
     pub bonus_max: u32,         // max par bonus (en %)
     pub xp_par_soldat_tue: f64, // XP par soldat mort (les tiens et ceux d'en face) dans un combat ou tu es
     pub xp_par_conquete: f64,   // XP par conquete (x niveau de la ville)
+    pub xp_max_par_soldat: u32, // stat XP : +1 par point, jusqu'a 11 XP par soldat au total
+    pub chance_par_point: u32,  // stat Chance : +5 par point
+    pub chance_max: u32,        // chance max (100 = coffres a 3 lignes)
 }
 
 impl Default for CommandantConfig {
@@ -118,6 +123,33 @@ impl Default for CommandantConfig {
             bonus_max: 50,
             xp_par_soldat_tue: 1.0,
             xp_par_conquete: 0.0,
+            xp_max_par_soldat: 11,
+            chance_par_point: 5,
+            chance_max: 100,
+        }
+    }
+}
+
+/// Coffres : apparition sur la carte et probabilites des raretes
+/// (Blanc, Vert, Bleu, Jaune, Rose, Violet, Rouge, Noir).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct CoffresConfig {
+    pub actifs: bool,
+    pub intervalle_s: f64,          // un coffre apparait toutes les X s de jeu (un seul a la fois)
+    pub proba_chance_0: Vec<f64>,   // % par rarete a chance 0
+    pub proba_chance_max: Vec<f64>, // % par rarete a chance max
+    pub lignes_chance_max: u32,     // objets par coffre quand la chance est au max
+}
+
+impl Default for CoffresConfig {
+    fn default() -> Self {
+        CoffresConfig {
+            actifs: true,
+            intervalle_s: 90.0,
+            proba_chance_0: vec![75.0, 15.0, 5.0, 4.0, 1.0, 0.0, 0.0, 0.0],
+            proba_chance_max: vec![0.0, 0.0, 0.0, 75.0, 15.0, 5.0, 4.0, 1.0],
+            lignes_chance_max: 3,
         }
     }
 }

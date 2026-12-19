@@ -491,6 +491,8 @@ impl Jeu {
         self.ia_chrono_niveau = 0.0;
         self.capitulation_a = None;
         self.impacts.clear();
+        self.coffre = None;
+        self.coffre_chrono = 0.0;
         self.rapport(
             format!(
                 "DEZOOM vers {} : tes {nb_lieux} {} deviennent {} (meme production, echelle x{})",

@@ -58,6 +58,8 @@ pub enum Evenement {
     Point,
     /// tu tiens assez de lieux : tous les autres se rendent
     Capitulation,
+    /// tu as pris le lieu du coffre : il s'ouvre
+    Coffre,
 }
 
 /// Un combat a montrer a l'ecran (etincelles, onde) : vide par l'affichage a chaque image.
@@ -103,41 +105,7 @@ pub struct Rapport {
     pub ton: Ton,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Branche {
-    Degats,
-    Vitesse,
-    Revenus,
-}
-
-/// Le commandant du joueur : il gagne de l'XP en combattant.
-/// Chaque niveau donne 1 point, a placer dans un des 3 bonus (+5% par point).
-#[derive(Default, Clone, Copy, Debug)]
-pub struct Commandant {
-    pub degats: u32,  // en %
-    pub vitesse: u32, // en %
-    pub revenus: u32, // en %
-    pub xp: f64,      // XP dans le niveau en cours
-    pub niveau: u32,  // nombre de points gagnes au total
-    pub points: u32,  // points pas encore places
-}
-
-impl Commandant {
-    pub fn get(&self, b: Branche) -> u32 {
-        match b {
-            Branche::Degats => self.degats,
-            Branche::Vitesse => self.vitesse,
-            Branche::Revenus => self.revenus,
-        }
-    }
-    fn get_mut(&mut self, b: Branche) -> &mut u32 {
-        match b {
-            Branche::Degats => &mut self.degats,
-            Branche::Vitesse => &mut self.vitesse,
-            Branche::Revenus => &mut self.revenus,
-        }
-    }
-}
+pub use crate::commandant::{Commandant, Objet, Rangement, Stat};
 
 pub struct Jeu {
     pub cfg: Config,
@@ -159,6 +127,12 @@ pub struct Jeu {
     pub evenements: Vec<Evenement>,
     /// combats recents pour les effets visuels (limite a 128 : le bot de mesure ne les vide jamais)
     pub impacts: Vec<Impact>,
+    /// lieu ou se trouve le coffre (un seul a la fois)
+    pub coffre: Option<usize>,
+    pub(crate) coffre_chrono: f64,
+    /// coffres ouverts a montrer (animation) : les objets et ou ils ont ete ranges
+    pub coffres_a_montrer: Vec<Vec<(Objet, Rangement)>>,
+    pub(crate) alea_coffres: Alea,
     pub(crate) ia_chrono_niveau: f64, // temps depuis la derniere amelioration gratuite des IA
     /// moment (temps_total) ou les derniers lieux ont capitule, pour l'afficher
     pub capitulation_a: Option<f64>,
@@ -311,6 +285,10 @@ impl Jeu {
                 ia_chrono_niveau: 0.0,
                 capitulation_a: None,
                 impacts: Vec::new(),
+                coffre: None,
+                coffre_chrono: 0.0,
+                coffres_a_montrer: Vec::new(),
+                alea_coffres: Alea::new(seed ^ 0xC0FF_EE00_C0FF_EE00),
                 ia_capitales: (1..=nb_ia).collect(),
                 attaque_min_ia,
                 mult: 1.0,
@@ -353,7 +331,7 @@ impl Jeu {
         self.temps_total += dt;
 
         // Production (bonus revenus du commandant pour le joueur)
-        let bonus_rev = 1.0 + self.commandant.revenus as f64 / 100.0;
+        let bonus_rev = 1.0 + self.bonus_revenus();
         let m = self.mult;
         for v in &mut self.villes {
             let stats = self.cfg.niveau(v.level);
@@ -391,6 +369,7 @@ impl Jeu {
         }
 
         self.verifier_capitulation();
+        self.gerer_coffre(dt);
 
         // IA
         if self.nb_ia > 0 {
@@ -412,12 +391,14 @@ impl Jeu {
     pub(crate) fn resoudre_arrivee(&mut self, a: Armee) {
         let stats = self.cfg.niveau(self.villes[a.cible].level);
         let rempart = stats.rempart;
-        let mult = stats.multiplicateur_defense();
+        let bonus_def = if self.villes[a.cible].proprio == Proprio::Joueur { 1.0 + self.bonus_defense() } else { 1.0 };
+        let mult = stats.multiplicateur_defense() * bonus_def;
         // XP : chaque soldat mort dans un combat ou tu es (les tiens ET ceux d'en face) = 1 XP
-        let xp_soldat = self.cfg.commandant.xp_par_soldat_tue;
+        let xp_soldat = self.xp_par_soldat();
         let xp_conquete = self.cfg.commandant.xp_par_conquete;
         let joueur_implique = a.proprio == Proprio::Joueur || self.villes[a.cible].proprio == Proprio::Joueur;
         let morts;
+        let morts_joueur;
         let def_proprio = self.villes[a.cible].proprio;
         let v = &mut self.villes[a.cible];
         let (nom, level) = (v.nom.clone(), v.level);
@@ -438,6 +419,7 @@ impl Jeu {
             let survivants = (attaque - defense) / (1.0 + a.bonus_degats);
             let tues_def = v.soldats;
             morts = tues_def + (a.soldats - survivants).max(0.0);
+            morts_joueur = if a.proprio == Proprio::Joueur { (a.soldats - survivants).max(0.0) } else if def_proprio == Proprio::Joueur { tues_def } else { 0.0 };
             v.proprio = a.proprio;
             v.soldats = survivants;
             match (a.proprio, def_proprio) {
@@ -470,6 +452,7 @@ impl Jeu {
             let def_avant = v.soldats;
             v.soldats -= pertes_def;
             morts = pertes_def + a.soldats;
+            morts_joueur = if a.proprio == Proprio::Joueur { a.soldats } else if def_proprio == Proprio::Joueur { pertes_def } else { 0.0 };
             match (a.proprio, def_proprio) {
                 (Proprio::Joueur, _) => {
                     self.rapport(
@@ -491,6 +474,14 @@ impl Jeu {
             // une IA sans ville dont la derniere armee vient de mourir
             if let Proprio::Ia(k) = a.proprio {
                 self.verifier_elimination(k);
+            }
+        }
+        // recuperation : une partie de tes morts revient a ta capitale
+        let recup = morts_joueur * self.recuperation();
+        if recup > 0.0 {
+            if let Some(c) = self.capitale_joueur() {
+                self.villes[c].soldats += recup;
+                self.commandant.recuperes += recup;
             }
         }
         if self.impacts.len() < 128 {
@@ -557,17 +548,23 @@ impl Jeu {
         c.xp_base * c.xp_facteur.powi(self.commandant.niveau as i32)
     }
 
-    /// Nombre max de points utiles (3 bonus x bonus_max / pct_par_point).
+    /// Nombre de points pour tout maximiser (somme des 7 stats : 80 par defaut).
     pub fn points_max(&self) -> u32 {
-        let c = &self.cfg.commandant;
-        3 * c.bonus_max / c.pct_par_point.max(1)
+        crate::commandant::STATS.iter().map(|s| s.points_max(&self.cfg.commandant)).sum()
     }
 
+    /// Valeur d'une stat (sans l'equipement).
+    pub fn stat(&self, s: Stat) -> u32 {
+        self.commandant.valeur(s, &self.cfg.commandant)
+    }
+
+    /// Gagne de l'XP (le casque l'augmente).
     pub fn gagner_xp(&mut self, xp: f64) {
         if xp <= 0.0 || self.commandant.niveau >= self.points_max() {
             return;
         }
-        self.commandant.xp += xp;
+        let casque = 1.0 + self.commandant.bonus_objet(crate::commandant::Emplacement::Casque) as f64 / 100.0;
+        self.commandant.xp += xp * casque;
         while self.commandant.niveau < self.points_max() && self.commandant.xp >= self.xp_requise() {
             self.commandant.xp -= self.xp_requise();
             self.commandant.niveau += 1;
@@ -581,27 +578,118 @@ impl Jeu {
         }
     }
 
-    /// Place 1 point dans un bonus (+5%). Definitif.
-    pub fn depenser_point(&mut self, b: Branche) -> Result<(), String> {
+    /// Place 1 point dans une stat. Definitif.
+    pub fn depenser_point(&mut self, s: Stat) -> Result<(), String> {
         let c = self.cfg.commandant.clone();
         if self.commandant.points == 0 {
             return Err("Pas de point : gagne de l'XP en combattant".into());
         }
-        if self.commandant.get(b) + c.pct_par_point > c.bonus_max {
-            return Err(format!("Bonus deja au max ({}%)", c.bonus_max));
+        if self.commandant.points_places[s.index()] >= s.points_max(&c) {
+            return Err(format!("{} deja au max", s.nom()));
         }
-        *self.commandant.get_mut(b) += c.pct_par_point;
+        self.commandant.points_places[s.index()] += 1;
         self.commandant.points -= 1;
         Ok(())
     }
 
+    /// Bonus d'attaque : stat Attaque + Arme (0.2 = +20 %).
     pub fn bonus_degats(&self) -> f64 {
-        self.commandant.degats as f64 / 100.0
+        (self.stat(Stat::Attaque) + self.commandant.bonus_objet(crate::commandant::Emplacement::Arme)) as f64 / 100.0
+    }
+
+    /// Bonus de defense de tes villes : stat Defense + Plastron.
+    pub fn bonus_defense(&self) -> f64 {
+        (self.stat(Stat::Defense) + self.commandant.bonus_objet(crate::commandant::Emplacement::Plastron)) as f64 / 100.0
+    }
+
+    /// Bonus de production : stat Revenus + Pantalon.
+    pub fn bonus_revenus(&self) -> f64 {
+        (self.stat(Stat::Revenus) + self.commandant.bonus_objet(crate::commandant::Emplacement::Pantalon)) as f64 / 100.0
+    }
+
+    /// Bonus de vitesse de marche : stat Vitesse + Bottes.
+    pub fn bonus_vitesse(&self) -> f64 {
+        (self.stat(Stat::Vitesse) + self.commandant.bonus_objet(crate::commandant::Emplacement::Bottes)) as f64 / 100.0
+    }
+
+    /// XP par soldat mort : 1 de base + 1 par point de la stat XP.
+    pub fn xp_par_soldat(&self) -> f64 {
+        self.cfg.commandant.xp_par_soldat_tue + self.stat(Stat::Xp) as f64
+    }
+
+    /// Part des soldats morts qui reviennent a ta capitale (0.25 = 25 %).
+    pub fn recuperation(&self) -> f64 {
+        self.stat(Stat::Recuperation) as f64 / 100.0
     }
 
     /// Secondes par case avec le bonus vitesse : +50% de vitesse -> 3 s / 1.5 = 2 s.
     pub fn sec_par_case(&self) -> f64 {
-        self.cfg.jeu.secondes_par_case / (1.0 + self.commandant.vitesse as f64 / 100.0)
+        self.cfg.jeu.secondes_par_case / (1.0 + self.bonus_vitesse())
+    }
+
+    /// Defense d'un lieu : soldats x rempart, et le bonus de defense si c'est le tien.
+    pub fn defense_de(&self, i: usize) -> f64 {
+        let v = &self.villes[i];
+        let bonus = if v.proprio == Proprio::Joueur { 1.0 + self.bonus_defense() } else { 1.0 };
+        v.soldats * self.cfg.niveau(v.level).multiplicateur_defense() * bonus
+    }
+
+    /// Ta capitale (le lieu 0) si elle est a toi, sinon ton lieu le plus garni.
+    pub fn capitale_joueur(&self) -> Option<usize> {
+        if self.villes.first().is_some_and(|v| v.proprio == Proprio::Joueur) {
+            return Some(0);
+        }
+        (0..self.villes.len()).filter(|i| self.villes[*i].proprio == Proprio::Joueur).max_by(|a, b| self.villes[*a].soldats.total_cmp(&self.villes[*b].soldats))
+    }
+
+    // ------------------------------------------------------------- coffres
+
+    /// Un coffre apparait toutes les `intervalle_s` sur un lieu qui n'est pas a toi ;
+    /// il s'ouvre quand tu prends ce lieu.
+    fn gerer_coffre(&mut self, dt: f64) {
+        if !self.cfg.coffres.actifs {
+            return;
+        }
+        match self.coffre {
+            Some(i) if self.villes[i].proprio == Proprio::Joueur => {
+                self.coffre = None;
+                self.ouvrir_coffre();
+            }
+            Some(_) => {}
+            None => {
+                self.coffre_chrono += dt;
+                if self.coffre_chrono >= self.cfg.coffres.intervalle_s && !self.gagne() {
+                    self.coffre_chrono = 0.0;
+                    let libres: Vec<usize> = (0..self.villes.len()).filter(|i| self.villes[*i].proprio != Proprio::Joueur).collect();
+                    if !libres.is_empty() {
+                        let i = libres[(self.alea_coffres.u64() % libres.len() as u64) as usize];
+                        self.coffre = Some(i);
+                        let nom = self.villes[i].nom.clone();
+                        self.rapport(format!("Un coffre est apparu sur {nom} : prends-le !"), Ton::Bon);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Ouvre un coffre : 1 objet (3 quand la chance est au max), range tout de suite.
+    pub fn ouvrir_coffre(&mut self) {
+        let (cc, ck) = (self.cfg.commandant.clone(), self.cfg.coffres.clone());
+        let chance = self.stat(Stat::Chance);
+        let lignes = if chance >= cc.chance_max { ck.lignes_chance_max.max(1) } else { 1 };
+        let mut obtenus = Vec::new();
+        for _ in 0..lignes {
+            let o = crate::commandant::tirer_objet(chance, &cc, &ck, &mut self.alea_coffres);
+            let r = self.commandant.ranger(o);
+            obtenus.push((o, r));
+        }
+        self.commandant.coffres_ouverts += 1;
+        let noms: Vec<String> = obtenus.iter().map(|(o, _)| o.nom()).collect();
+        self.rapport(format!("Coffre ouvert : {}", noms.join(", ")), Ton::Bon);
+        if self.coffres_a_montrer.len() < 8 {
+            self.coffres_a_montrer.push(obtenus);
+        }
+        self.evenements.push(Evenement::Coffre);
     }
 
     // ------------------------------------------------------------- armees
@@ -762,7 +850,7 @@ impl Jeu {
     }
 
     pub fn prod_totale(&self) -> (f64, f64) {
-        let b = 1.0 + self.commandant.revenus as f64 / 100.0;
+        let b = 1.0 + self.bonus_revenus();
         let (u, g) = self
             .villes
             .iter()
@@ -1025,7 +1113,7 @@ mod tests {
     fn xp_exponentielle_et_points() {
         let mut j = jeu_test();
         assert_eq!(j.xp_requise(), 100.0);
-        assert!(j.depenser_point(Branche::Degats).is_err(), "pas de point au depart");
+        assert!(j.depenser_point(Stat::Attaque).is_err(), "pas de point au depart");
         j.gagner_xp(99.0);
         assert_eq!(j.commandant.points, 0);
         j.gagner_xp(1.0);
@@ -1033,24 +1121,24 @@ mod tests {
         assert_eq!(j.xp_requise(), 150.0); // exponentiel : 100, 150, 225...
         j.gagner_xp(150.0 + 225.0);
         assert_eq!(j.commandant.points, 3);
-        j.depenser_point(Branche::Degats).unwrap();
-        j.depenser_point(Branche::Vitesse).unwrap();
-        j.depenser_point(Branche::Revenus).unwrap();
-        assert_eq!((j.commandant.degats, j.commandant.vitesse, j.commandant.revenus), (5, 5, 5));
-        assert_eq!(j.points_max(), 30);
-        // plafond 50% par bonus
+        j.depenser_point(Stat::Attaque).unwrap();
+        j.depenser_point(Stat::Vitesse).unwrap();
+        j.depenser_point(Stat::Revenus).unwrap();
+        assert_eq!((j.stat(Stat::Attaque), j.stat(Stat::Vitesse), j.stat(Stat::Revenus)), (5, 5, 5));
+        assert_eq!(j.points_max(), 80, "7 stats : 6 x 10 points + 20 pour la chance");
+        // plafond 50 % par stat
         j.commandant.points = 20;
         for _ in 0..9 {
-            j.depenser_point(Branche::Degats).unwrap();
+            j.depenser_point(Stat::Attaque).unwrap();
         }
-        assert_eq!(j.commandant.degats, 50);
-        assert!(j.depenser_point(Branche::Degats).is_err());
+        assert_eq!(j.stat(Stat::Attaque), 50);
+        assert!(j.depenser_point(Stat::Attaque).is_err());
     }
 
     #[test]
     fn bonus_degats_et_vitesse() {
         let mut j = jeu_test();
-        j.commandant.vitesse = 20;
+        j.commandant.points_places[Stat::Vitesse.index()] = 4; // +20 %
         assert!((j.sec_par_case() - 2.5).abs() < 1e-9); // 3 s / 1.2
         // degats +30% : 1000 soldats frappent comme 1300 contre 1100
         j.villes[2].level = 10;
@@ -1059,6 +1147,75 @@ mod tests {
         assert_eq!(j.villes[2].proprio, Proprio::Joueur);
         assert!((j.villes[2].soldats - 200.0 / 1.3).abs() < 1e-9);
         assert!(j.commandant.niveau >= 1, "la conquete donne de l'XP");
+    }
+
+    #[test]
+    fn equipement_s_ajoute_aux_stats() {
+        use crate::commandant::{Emplacement, Rarete};
+        let mut j = jeu_test();
+        j.commandant.points_places[Stat::Attaque.index()] = 10; // +50 %
+        j.commandant.ranger(Objet { emplacement: Emplacement::Arme, rarete: Rarete::Rouge }); // +65 %
+        assert!((j.bonus_degats() - 1.15).abs() < 1e-9, "50 + 65 = +115 %");
+        j.commandant.ranger(Objet { emplacement: Emplacement::Bottes, rarete: Rarete::Noir }); // +100 %
+        assert!((j.sec_par_case() - 1.5).abs() < 1e-9);
+        j.commandant.ranger(Objet { emplacement: Emplacement::Pantalon, rarete: Rarete::Blanc });
+        assert!((j.bonus_revenus() - 0.05).abs() < 1e-9);
+        // casque : +45 % d'XP
+        j.commandant.ranger(Objet { emplacement: Emplacement::Casque, rarete: Rarete::Violet });
+        j.cfg.commandant.xp_base = 1e12;
+        j.gagner_xp(100.0);
+        assert!((j.commandant.xp - 145.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn defense_et_recuperation() {
+        let mut j = jeu_test();
+        j.cfg.commandant.xp_base = 1e12;
+        let armee = |proprio, soldats, cible| Armee { proprio, soldats, depart: 0, cible, chemin: vec![], temps: 0.0, bonus_degats: 0.0, sec_par_case: 3.0 };
+        // ta ville (niveau 1, rempart +1 %) avec +50 % de defense : 1000 soldats tiennent face a 1400
+        let tienne = 0;
+        j.villes[tienne].level = 1;
+        j.villes[tienne].soldats = 1000.0;
+        j.commandant.points_places[Stat::Defense.index()] = 10;
+        assert!((j.defense_de(tienne) - 1000.0 * 1.01 * 1.5).abs() < 1e-6);
+        j.resoudre_arrivee(armee(Proprio::Ia(0), 1400.0, tienne));
+        assert_eq!(j.villes[tienne].proprio, Proprio::Joueur, "sans le bonus, 1400 > 1010 aurait pris la ville");
+        // recuperation 50 % : la moitie de tes morts revient a ta capitale
+        j.commandant.points_places[Stat::Recuperation.index()] = 10;
+        let cible = j.villes.iter().position(|v| v.proprio == Proprio::Neutre).unwrap();
+        j.villes[cible].level = 1;
+        j.villes[cible].soldats = 5000.0;
+        let avant = j.villes[0].soldats;
+        j.resoudre_arrivee(armee(Proprio::Joueur, 1000.0, cible)); // armee detruite : 1000 morts
+        assert!((j.villes[0].soldats - avant - 500.0).abs() < 1e-6, "500 reviennent a la capitale");
+        assert!((j.commandant.recuperes - 500.0).abs() < 1e-6);
+        // stat XP : 1 + 3 points = 4 XP par soldat mort
+        j.commandant.points_places[Stat::Xp.index()] = 3;
+        assert_eq!(j.xp_par_soldat(), 4.0);
+    }
+
+    #[test]
+    fn coffre_apparait_et_s_ouvre_a_la_prise() {
+        let mut j = jeu_test();
+        j.cfg.coffres.intervalle_s = 1.0;
+        j.cfg.ia.active = false;
+        for _ in 0..(2 * j.cfg.jeu.ticks_par_seconde) {
+            j.tick();
+        }
+        let i = j.coffre.expect("un coffre apres 1 s");
+        assert_ne!(j.villes[i].proprio, Proprio::Joueur);
+        j.villes[i].proprio = Proprio::Joueur;
+        j.tick();
+        assert!(j.coffre.is_none());
+        assert_eq!(j.commandant.coffres_ouverts, 1);
+        assert_eq!(j.coffres_a_montrer.len(), 1);
+        assert_eq!(j.coffres_a_montrer[0].len(), 1, "1 ligne sans chance max");
+        assert!(j.commandant.equipement.iter().flatten().count() == 1, "premier objet equipe");
+        // chance 100 : 3 objets
+        j.commandant.points_places[Stat::Chance.index()] = 20;
+        j.ouvrir_coffre();
+        assert_eq!(j.coffres_a_montrer[1].len(), 3);
+        assert!(j.coffres_a_montrer[1].iter().all(|(o, _)| o.rarete >= crate::commandant::Rarete::Jaune));
     }
 
     #[test]

@@ -67,7 +67,7 @@ impl Jeu {
                 return;
             }
             let v = &self.villes[dst];
-            let defense = v.soldats * self.cfg.niveau(v.level).multiplicateur_defense();
+            let defense = self.defense_de(dst);
             let besoin = (defense * marge + 20.0).ceil();
             let case_cible = v.case;
 

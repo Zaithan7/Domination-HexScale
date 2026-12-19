@@ -13,18 +13,18 @@ mod tests {
     use std::fmt::Write as _;
 
     use crate::config::Config;
-    use crate::jeu::{Branche, Jeu, Proprio};
+    use crate::jeu::{Jeu, Proprio};
+    use crate::commandant::STATS;
 
     /// Le bot : joue comme un joueur prudent.
     /// - auto level up des villes ON
-    /// - place ses points de commandant a tour de role (degats, revenus, vitesse)
+    /// - place ses points de commandant a tour de role dans les 7 stats
     /// - attaque la cible la plus proche qu'il est sur de prendre, 4 armees max en meme temps
     fn bot(j: &mut Jeu) {
         j.auto_level = true;
-        let ordre = [Branche::Degats, Branche::Revenus, Branche::Vitesse];
         let mut k = 0;
-        while j.commandant.points > 0 && k < 30 {
-            let _ = j.depenser_point(ordre[(j.commandant.niveau as usize + k) % 3]);
+        while j.commandant.points > 0 && k < 80 {
+            let _ = j.depenser_point(STATS[(j.commandant.niveau as usize + k) % STATS.len()]);
             k += 1;
         }
         let en_route = j.armees.iter().filter(|a| a.proprio == Proprio::Joueur).count();
@@ -38,7 +38,7 @@ mod tests {
             let mut cibles: Vec<usize> = (0..j.villes.len()).filter(|&t| j.villes[t].proprio != Proprio::Joueur && !deja.contains(&t)).collect();
             cibles.sort_by_key(|&t| j.villes[s].case.distance(j.villes[t].case));
             for t in cibles.into_iter().take(6) {
-                let def = j.villes[t].soldats * j.cfg.niveau(j.villes[t].level).multiplicateur_defense();
+                let def = j.defense_de(t);
                 let besoin = def * 1.3 + 10.0 * j.mult;
                 let dispo = j.villes[s].soldats;
                 if besoin > dispo || j.chemin(s, t).is_none() {
@@ -73,7 +73,7 @@ mod tests {
 
         // 2. Commandant
         let c = &cfg.commandant;
-        let max = 3 * c.bonus_max / c.pct_par_point.max(1);
+        let max: u32 = STATS.iter().map(|s| s.points_max(c)).sum();
         let mut csv = String::from("point,xp_requise,xp_cumulee,bonus_total_pct\n");
         let mut cumul = 0.0;
         for p in 1..=max {
@@ -84,7 +84,7 @@ mod tests {
         std::fs::write(format!("{dossier}/commandant.csv"), csv).unwrap();
 
         // 3. Parties jouees par le bot
-        let mut parties = String::from("partie,seed,nb_ia,t_total_s,echelle,t_echelle_s,villes_joueur,villes_total,niveau_moyen,niveau_max,prod_or_s,points_commandant,degats_pct,vitesse_pct,revenus_pct,villes_ia\n");
+        let mut parties = String::from("partie,seed,nb_ia,t_total_s,echelle,t_echelle_s,villes_joueur,villes_total,niveau_moyen,niveau_max,prod_or_s,points_commandant,degats_pct,vitesse_pct,revenus_pct,villes_ia,coffres,meilleure_rarete\n");
         let mut echelles = String::from("partie,seed,nb_ia,echelle,duree_s,issue,t_total_s\n");
         let mut partie = 0;
         for nb_ia in [1usize, 3, 5, 10] {
@@ -110,7 +110,7 @@ mod tests {
                         let villes_ia = j.villes.iter().filter(|v| v.proprio.est_ia()).count();
                         writeln!(
                             parties,
-                            "{partie},{seed},{nb_ia},{:.0},{},{:.0},{},{},{:.2},{},{:.3e},{},{},{},{},{}",
+                            "{partie},{seed},{nb_ia},{:.0},{},{:.0},{},{},{:.2},{},{:.3e},{},{},{},{},{},{},{}",
                             j.temps_total,
                             j.echelle.numero(),
                             t_echelle,
@@ -120,10 +120,12 @@ mod tests {
                             niv_max,
                             j.prod_totale().1,
                             j.commandant.niveau,
-                            j.commandant.degats,
-                            j.commandant.vitesse,
-                            j.commandant.revenus,
-                            villes_ia
+                            (j.bonus_degats() * 100.0).round(),
+                            (j.bonus_vitesse() * 100.0).round(),
+                            (j.bonus_revenus() * 100.0).round(),
+                            villes_ia,
+                            j.commandant.coffres_ouverts,
+                            j.commandant.equipement.iter().flatten().map(|o| o.rarete as usize).max().map_or(-1, |r| r as i64)
                         )
                         .unwrap();
                         prochain_releve += 10.0;

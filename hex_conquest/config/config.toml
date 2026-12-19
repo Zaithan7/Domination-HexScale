@@ -77,16 +77,31 @@ rayon_capitale    = 6    # rayon de ta capitale (l'echelle d'avant en reduit)
 
 [commandant]
 # Barre d'XP exponentielle : le 1er point coute xp_base, chaque suivant x xp_facteur
-#   (100, 150, 225, 338, ...). 1 point = +5% dans un des 3 bonus :
-#   degats  : +x% de puissance d'attaque
-#   vitesse : +x% de vitesse de deplacement des armees
-#   revenus : +x% de production d'or et de soldats
+#   (100, 150, 225, 338, ...). 1 niveau = 1 point a placer dans une des 7 stats :
+#   Attaque, Defense, Revenus, Vitesse : +5 % par point, max 50 %
+#   Recuperation : +5 % des soldats qui devaient mourir reviennent a ta capitale, max 50 %
+#   XP : +1 XP par soldat mort, jusqu'a 11 au total
+#   Chance : +5 par point, max 100 (meilleurs objets ; a 100, les coffres ont 3 lignes)
 xp_base           = 100
 xp_facteur        = 1.5
 pct_par_point     = 5
-bonus_max         = 50    # maximum par bonus (%)
-xp_par_soldat_tue = 1     # XP par soldat mort dans un combat ou tu es : les tiens ET ceux d'en face
+bonus_max         = 50    # maximum des stats en % (%)
+xp_par_soldat_tue = 1     # XP de base par soldat mort dans un combat ou tu es : les tiens ET ceux d'en face
 xp_par_conquete   = 0     # XP bonus par ville prise (x niveau de la ville) : 0 = seulement les morts
+xp_max_par_soldat = 11
+chance_par_point  = 5
+chance_max        = 100
+
+[coffres]
+# Un coffre apparait sur un lieu qui n'est pas a toi : prends le lieu pour l'ouvrir.
+# Il donne un objet (Casque, Plastron, Arme, Pantalon, Bottes) d'une rarete :
+#   Blanc 5 %, Vert 10 %, Bleu 15 %, Jaune 20 %, Rose 30 %, Violet 45 %, Rouge 65 %, Noir 100 %
+actifs            = true
+intervalle_s      = 90     # un coffre toutes les 90 s de jeu (un seul a la fois)
+#                    Blanc Vert Bleu Jaune Rose Violet Rouge Noir
+proba_chance_0    = [75,   15,  5,   4,    1,   0,     0,    0]
+proba_chance_max  = [0,    0,   0,   75,   15,  5,     4,    1]
+lignes_chance_max = 3      # a chance max : 3 objets par coffre
 
 # ---------------------------------------------------------------------
 #  Stats des villes par niveau
