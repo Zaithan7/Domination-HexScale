@@ -9,3 +9,7 @@
 
 # Exe Windows de la demo
 /Build/
+
+# Gardés en local, jamais sur GitHub
+/IMPORT/
+/Gestion de projet/
