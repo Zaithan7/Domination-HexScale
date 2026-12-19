@@ -789,7 +789,9 @@ impl Jeu {
     /// Chemin d'une ville a une autre : contourne l'ocean, les montagnes ET les autres villes
     /// (une ville occupe tout son hexagone, on ne peut pas la traverser).
     pub fn chemin(&self, depart: usize, cible: usize) -> Option<Vec<Case>> {
-        if let Some(a) = &self.liaisons {
+        // ile et continent : on marche sur la terre, vers n'importe quel lieu
+        let sur_terre = matches!(self.echelle, Echelle::Ile | Echelle::Continent);
+        if let (false, Some(a)) = (sur_terre, &self.liaisons) {
             return a.chemin(&self.villes, depart, cible);
         }
         let villes: Vec<Case> = self.villes.iter().map(|v| v.case).collect();

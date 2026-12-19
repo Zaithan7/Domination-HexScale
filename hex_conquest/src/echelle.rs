@@ -7,8 +7,11 @@
 //!   meme ratio qu'au debut, d'ou la sensation de recommencer ;
 //! - meme nombre d'IA, toutes de retour.
 //!
-//! A partir de l'archipel, les armees ne passent que par des **liaisons**
-//! (ponts sur l'archipel, frontieres communes sur le continent), et seulement a travers tes lieux.
+//! Ou passent les armees :
+//! - ile et continent : partout sur la terre (on attaque n'importe quel lieu) ;
+//! - archipel : seulement par les ponts, et a travers tes iles ;
+//! - systeme solaire : en ligne droite vers n'importe quelle planete (sauf a travers le soleil) ;
+//! - secteur et galaxie : par les routes spatiales, et a travers tes lieux.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -249,7 +252,8 @@ impl Echelle {
         match self {
             Echelle::Ile => "Aucun chemin libre (ocean, montagnes ou villes)",
             Echelle::Archipel => "Pas de pont : il faut un pont depuis une de tes iles",
-            Echelle::Continent => "Pas de frontiere commune : il faut passer par tes territoires",
+            Echelle::Continent => "Aucun chemin libre sur la terre (mer, montagnes ou capitales)",
+            Echelle::Systeme => "Le soleil barre la route : passe par une autre planete",
             _ => "Pas de route : il faut une route depuis un de tes lieux",
         }
     }
@@ -301,6 +305,9 @@ impl Liaison {
 /// Toutes les liaisons d'une echelle : les armees ne passent que par elles.
 pub struct Liaisons {
     pub liens: Vec<Liaison>,
+    /// vrai = on peut passer par n'importe quel lieu (systeme solaire : on attaque partout),
+    /// faux = seulement par TES lieux (archipel, secteur, galaxie)
+    pub libre: bool,
 }
 
 impl Liaisons {
@@ -329,8 +336,8 @@ impl Liaisons {
             if g > cout[ile] {
                 continue;
             }
-            // on ne traverse que ses propres iles
-            if ile != depart && villes[ile].proprio != moi {
+            // on ne traverse que ses propres iles (sauf si les liaisons sont libres)
+            if !self.libre && ile != depart && villes[ile].proprio != moi {
                 continue;
             }
             for (k, p) in self.liens.iter().enumerate() {

@@ -143,7 +143,7 @@ pub fn generer(cfg: &ContinentConfig, n: usize, nb_ia: usize, empreinte: Option<
         return None;
     }
     let routes = vec![false; carte.cases.len()];
-    Some(Monde { carte, centres, liaisons: Liaisons { liens }, noyau, rayon: r, routes, etoile: None })
+    Some(Monde { carte, centres, liaisons: Liaisons { liens, libre: false }, noyau, rayon: r, routes, etoile: None })
 }
 
 /// Place `n` capitales sur les plaines : la 0 sur `toi`, les autres a `dmin` cases au moins
@@ -287,18 +287,22 @@ mod tests {
     }
 
     #[test]
-    fn continent_armees_par_tes_territoires() {
-        let mut j = continent(6, 1);
-        let l = j.liaisons.as_ref().unwrap();
-        let voisins: Vec<usize> = l.liens.iter().filter_map(|x| x.autre(0)).collect();
-        assert!(j.chemin(0, voisins[0]).is_some(), "on attaque un voisin");
-        let loin = (1..j.villes.len()).find(|i| !voisins.contains(i)).unwrap();
-        assert!(j.chemin(0, loin).is_none(), "pas a travers les territoires des autres");
-        for v in j.villes.iter_mut().skip(1) {
-            v.proprio = Proprio::Joueur;
+    fn continent_on_attaque_partout() {
+        for seed in [6u64, 11, 19] {
+            let j = continent(seed, 3);
+            let l = j.liaisons.as_ref().unwrap();
+            let voisins: Vec<usize> = l.liens.iter().filter_map(|x| x.autre(0)).collect();
+            let loin = (1..j.villes.len()).find(|i| !voisins.contains(i)).unwrap();
+            let ch = j.chemin(0, loin).expect("on attaque un territoire lointain, a travers les autres");
+            assert!(ch.iter().all(|c| j.carte.est_plaine(*c)), "on marche sur la terre");
+            for i in 0..j.villes.len() {
+                for k in [0, 1, j.villes.len() - 1] {
+                    if i != k {
+                        assert!(j.chemin(i, k).is_some(), "seed {seed} : {i} -> {k}");
+                    }
+                }
+            }
         }
-        j.villes[loin].proprio = Proprio::Neutre;
-        assert!(j.chemin(0, loin).is_some(), "a travers tes territoires : ok");
     }
 
     #[test]

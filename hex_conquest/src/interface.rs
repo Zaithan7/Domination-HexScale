@@ -376,9 +376,8 @@ impl Etat {
         );
         let infos = match &self.jeu.liaisons {
             Some(l) if self.jeu.echelle == Echelle::Archipel => format!("{infos}   Ponts {} / 6", l.nb(i)),
-            Some(l) if self.jeu.echelle.spatiale() => format!("{infos}   Routes {} / 6", l.nb(i)),
-            Some(l) => format!("{infos}   Voisins {}", l.nb(i)),
-            None => infos,
+            Some(l) if self.jeu.echelle.spatiale() && !l.libre => format!("{infos}   Routes {}", l.nb(i)),
+            _ => infos,
         };
         rendu::ecrire(&infos, x, r.y + 54.0, 16.0, Color::new(0.82, 0.84, 0.9, 1.0));
         // attaque prevue
