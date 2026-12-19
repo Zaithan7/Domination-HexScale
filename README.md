@@ -9,6 +9,6 @@ Jeu de stratégie et de conquête sur cartes hexagonales, en solo et hors ligne,
 - **Échelle 5, le secteur** : ton système parmi 25, avec des nébuleuses qui bloquent les routes.
 - **Échelle 6, la galaxie, la fin** : ton secteur conquis est copié 5 fois autour du noyau (125 systèmes). Au centre, le **boss**, seul, dont la capitale monte jusqu'au niveau 125. Prends le noyau pour gagner.
 
-La difficulté monte à chaque échelle : niveau max des villes 10, 15, 25, 50, 75 puis 100, et les IA attaquent sur plus de fronts à la fois.
+Tes villes montent jusqu'au niveau 100, vite au début (une ville seule passe de 1 à 10 en 5 s) puis de plus en plus lentement. Les IA, elles, sont plafonnées à 10, 15, 25, 50, 75 puis 100 selon l'échelle, et attaquent sur plus de fronts à la fois.
 
 Le code et les instructions sont dans [`hex_conquest/`](hex_conquest/README.md).

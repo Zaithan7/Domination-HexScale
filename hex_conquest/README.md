@@ -33,7 +33,8 @@ cargo build --release --target x86_64-pc-windows-gnu
 ## Échelles
 
 - Tout conquis → **Entrée** pour dézoomer vers l'échelle suivante (île → archipel → continent → système solaire → secteur → galaxie). **F1** : test, toute la carte passe à toi.
-- **Niveau max des villes** (toi et les IA) : 10, 15, 25, 50, 75 puis 100. **Attaques en même temps par IA** : 1, 1, 2, 2, 2, puis 3 pour le boss.
+- **Niveau max** : tes villes 100 à toutes les échelles ; les IA 10, 15, 25, 50, 75 puis 100. **Attaques en même temps par IA** : 1, 1, 2, 2, 2, puis 3 pour le boss.
+- **Rythme des améliorations** (section `[amelioration]` de `config.toml`) : une ville seule passe de 1 à 10 en 5 s, puis 5 s, 7 s, 8 s… par niveau (niveau 25 en 3 min 19, niveau 100 en 1 h 16). On part sans or.
 - **On attaque partout** sur l'île, le continent et le système solaire. Sur l'archipel, seulement par les ponts ; dans le secteur et la galaxie, par les routes.
 - **La galaxie** : ton secteur ×5 autour du noyau. Le boss part seul du noyau (capitale jusqu'au niveau 125). Prendre le noyau = victoire.
 - **F11** : plein écran / fenêtré. Couleur de ta nation dans Settings (bleu royal par défaut) ; les régions possédées sont recouvertes de la couleur de leur nation à 50 %.
