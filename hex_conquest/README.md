@@ -10,6 +10,7 @@ cargo build --release --target x86_64-pc-windows-gnu
 ```
 
 - Île conquise → **Entrée** pour dézoomer vers l'archipel. **F1** : test, toute l'île passe à toi.
+- **F11** : plein écran / fenêtré. Couleur de ta nation dans Settings (bleu royal par défaut) ; les régions possédées sont recouvertes de la couleur de leur nation à 50 %.
 
 - Stats des villes et réglages : `config/config.toml` (modifiable sans recompiler).
 
