@@ -36,8 +36,6 @@ const C_MONTAGNE_BORD: Color = Color::new(0.42, 0.42, 0.44, 1.0);
 const VITESSES: [f64; 4] = [1.0, 2.0, 3.0, 5.0];
 const C_SABLE: Color = Color::new(0.93, 0.80, 0.30, 1.0);
 const C_SABLE_BORD: Color = Color::new(0.78, 0.65, 0.20, 1.0);
-const C_PONT: Color = Color::new(0.05, 0.05, 0.06, 1.0);
-const C_PONT_BOIS: Color = Color::new(0.55, 0.38, 0.20, 1.0);
 /// Duree de l'animation de dezoom (secondes).
 const DUREE_DEZOOM: f64 = 2.2;
 const C_NEUTRE: Color = Color::new(0.62, 0.62, 0.66, 1.0);
@@ -407,9 +405,9 @@ impl Etat {
             if p.x < -r * 2.0 || p.y < -r * 2.0 || p.x > screen_width() + r * 2.0 || p.y > screen_height() + r * 2.0 {
                 continue;
             }
-            // archipel : tes iles en vert, les autres en jaune (sable)
+            // archipel : tes iles et les ponts en vert, les autres iles en jaune (sable)
             let a_toi = |c: Case| match &self.jeu.archipel {
-                Some(a) => a.ile_a(&self.jeu.carte, c).is_some_and(|i| self.jeu.villes[i].proprio == Proprio::Joueur),
+                Some(a) => a.ile_a(&self.jeu.carte, c).is_none_or(|i| self.jeu.villes[i].proprio == Proprio::Joueur),
                 None => true,
             };
             let (fond, bord) = match self.jeu.carte.terrain(c) {
@@ -425,14 +423,6 @@ impl Etat {
                 let h = r * 0.55;
                 draw_triangle(vec2(p.x, p.y - h), vec2(p.x - h * 0.9, p.y + h * 0.6), vec2(p.x + h * 0.9, p.y + h * 0.6), Color::new(0.38, 0.38, 0.4, 1.0));
                 draw_triangle(vec2(p.x, p.y - h), vec2(p.x - h * 0.35, p.y - h * 0.4), vec2(p.x + h * 0.35, p.y - h * 0.4), Color::new(0.95, 0.95, 0.97, 1.0));
-            }
-        }
-
-        // ponts de l'archipel : trait noir avec un plancher en bois
-        if let Some(a) = &self.jeu.archipel {
-            for p in &a.ponts {
-                self.dessiner_chemin(&p.cases, 0, C_PONT, (7.0 * z).max(3.0));
-                self.dessiner_chemin(&p.cases, 0, C_PONT_BOIS, (3.0 * z).max(1.2));
             }
         }
 

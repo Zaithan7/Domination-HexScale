@@ -44,7 +44,7 @@ impl Pont {
 
 pub struct Archipel {
     pub ponts: Vec<Pont>,
-    /// Pour chaque case de la carte : l'ile a laquelle elle appartient (terre), sinon None.
+    /// Pour chaque case de la carte : l'ile a laquelle elle appartient, sinon None (ocean ou pont).
     pub ile_de_case: Vec<Option<usize>>,
 }
 
@@ -286,7 +286,16 @@ pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, alea: &mut Al
         }
     }
 
-    let ponts = aretes.into_iter().map(|(a, b)| Pont { a, b, cases: centres[a].ligne(centres[b]) }).collect();
+    let ponts: Vec<Pont> = aretes.into_iter().map(|(a, b)| Pont { a, b, cases: centres[a].ligne(centres[b]) }).collect();
+    // Les ponts sont des hexagones de terre (verts) poses sur l'ocean, hors des iles.
+    for p in &ponts {
+        for c in &p.cases {
+            let k = (c.row * l + c.col) as usize;
+            if ile_de_case[k].is_none() {
+                cases[k] = Terrain::Plaine;
+            }
+        }
+    }
     let carte = Carte { largeur: l, hauteur: h, cases };
     Some((carte, centres, Archipel { ponts, ile_de_case }))
 }
