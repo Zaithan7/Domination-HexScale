@@ -20,11 +20,12 @@ pub struct Reglages {
     pub attaques_max_ia: usize, // 1 a 6
     pub plein_ecran: bool,      // true = plein ecran, false = fenetre (F11 pour basculer)
     pub couleur_nation: usize,  // couleur du joueur, index dans couleurs::PALETTE (0 = bleu royal)
+    pub transparence_nation: u32, // transparence du calque de nation en % (0 a 100, de 10 en 10)
 }
 
 impl Default for Reglages {
     fn default() -> Self {
-        Reglages { nb_ia: 1, villes_total: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 1, attaques_max_ia: 3, plein_ecran: false, couleur_nation: 0 }
+        Reglages { nb_ia: 1, villes_total: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 1, attaques_max_ia: 3, plein_ecran: false, couleur_nation: 0, transparence_nation: 50 }
     }
 }
 
@@ -61,7 +62,13 @@ impl Reglages {
         self.vitesse_ia = self.vitesse_ia.min(VITESSES_IA.len() - 1);
         self.attaques_max_ia = self.attaques_max_ia.clamp(1, 6);
         self.couleur_nation = self.couleur_nation.min(crate::couleurs::PALETTE.len() - 1);
+        self.transparence_nation = (self.transparence_nation.min(100) + 5) / 10 * 10;
         self
+    }
+
+    /// Opacite du calque de nation (0.0 a 1.0) = 1 - transparence.
+    pub fn opacite_nation(&self) -> f32 {
+        1.0 - self.transparence_nation.min(100) as f32 / 100.0
     }
 
     pub fn appliquer(&self, cfg: &mut Config) {
@@ -98,12 +105,16 @@ mod tests {
 
     #[test]
     fn reglages_relus_identiques() {
-        let r = Reglages { plein_ecran: true, nb_ia: 5, villes_total: 30, ..Default::default() };
+        let r = Reglages { plein_ecran: true, nb_ia: 5, villes_total: 30, transparence_nation: 70, ..Default::default() };
         let txt = toml::to_string(&r).unwrap();
         assert_eq!(toml::from_str::<Reglages>(&txt).unwrap(), r);
         // un ancien fichier sans les nouvelles options se charge quand meme
         let vieux: Reglages = toml::from_str("nb_ia = 3\nvilles_neutres = 20").unwrap();
         assert_eq!((vieux.nb_ia, vieux.villes_total, vieux.plein_ecran), (3, 20, false));
+        assert_eq!(vieux.transparence_nation, 50, "50 % par defaut");
+        let t = |v| Reglages { transparence_nation: v, ..Default::default() }.borne().transparence_nation;
+        assert_eq!((t(0), t(44), t(45), t(100), t(250)), (0, 40, 50, 100, 100));
+        assert!((Reglages::default().opacite_nation() - 0.5).abs() < 1e-6);
     }
 
     #[test]

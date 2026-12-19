@@ -33,8 +33,6 @@ const C_MONTAGNE_BORD: Color = Color::new(0.42, 0.42, 0.44, 1.0);
 const VITESSES: [f64; 4] = [1.0, 2.0, 3.0, 5.0];
 /// Duree de l'animation de dezoom (secondes).
 const DUREE_DEZOOM: f64 = 2.2;
-/// Calque de nation par-dessus les regions : 50 % de transparence.
-const OPACITE_NATION: f32 = 0.5;
 const C_FRONTIERE_REGION: Color = Color::new(0.08, 0.12, 0.08, 0.35);
 const C_FRONTIERE_NATION: Color = Color::new(0.04, 0.04, 0.06, 0.85);
 const C_NEUTRE: Color = Color::new(0.62, 0.62, 0.66, 1.0);
@@ -80,6 +78,8 @@ struct Ui {
     derniere_souris: Vec2,
     infos_config: String,
     retour_menu: bool,
+    /// Opacite du calque de nation (1 - transparence choisie dans Settings, 50 % par defaut).
+    opacite_nation: f32,
 }
 
 /// Animation de dezoom : (debut, camera de depart, camera d'arrivee).
@@ -116,6 +116,7 @@ impl Etat {
                 derniere_souris: Vec2::from(mouse_position()),
                 infos_config,
                 retour_menu: false,
+                opacite_nation: 0.5,
             },
             accu: 0.0,
             anim: None,
@@ -419,7 +420,7 @@ impl Etat {
                 let proprio = self.jeu.villes[i].proprio;
                 if proprio != Proprio::Neutre {
                     let col = couleur(&self.jeu, proprio);
-                    draw_poly(p.x, p.y, 6, r, 30.0, Color::new(col.r, col.g, col.b, OPACITE_NATION));
+                    draw_poly(p.x, p.y, 6, r, 30.0, Color::new(col.r, col.g, col.b, self.ui.opacite_nation));
                 }
             }
             if self.jeu.carte.terrain(c) == Terrain::Montagne {
@@ -1049,11 +1050,13 @@ impl App {
     }
 
     /// Charte graphique : la couleur de nation choisie, de 0 % a 100 % de transparence
-    /// (de 10 en 10), posee sur une plaine comme en jeu. Le 50 % entoure est celui du jeu.
-    fn charte_graphique(&self, cx: f32, y: f32) {
+    /// (de 10 en 10), posee sur une plaine comme en jeu. Clic sur un hexagone = transparence
+    /// du calque de nation en jeu (entoure de blanc), enregistree.
+    fn charte_graphique(&mut self, cx: f32, y: f32) {
         let col = teinte(self.reglages.couleur_nation);
+        let choisie = self.reglages.transparence_nation;
         texte_centre(
-            &format!("Charte : {} de 0 % a 100 % de transparence (en jeu : 50 %)", PALETTE[self.reglages.couleur_nation].nom),
+            &format!("Transparence du calque : clique un hexagone (choisi : {choisie} %)"),
             cx,
             y - 22.0,
             20.0,
@@ -1068,7 +1071,15 @@ impl App {
             let (x, yc) = (x0 + k as f32 * pas, y + r);
             draw_poly(x, yc, 6, r, 30.0, C_PLAINE);
             draw_poly(x, yc, 6, r, 30.0, Color::new(col.r, col.g, col.b, 1.0 - transparence));
-            let en_jeu = (transparence - (1.0 - OPACITE_NATION)).abs() < 1e-3;
+            let en_jeu = k as u32 * 10 == choisie;
+            let survol = Vec2::from(mouse_position()).distance(vec2(x, yc)) < r * 0.9;
+            if survol && is_mouse_button_pressed(MouseButton::Left) {
+                self.reglages.transparence_nation = k as u32 * 10;
+                self.enregistrer_reglages(false);
+            }
+            if survol && !en_jeu {
+                draw_poly_lines(x, yc, 6, r + 3.0, 30.0, 2.0, Color::new(1.0, 1.0, 0.6, 0.8));
+            }
             let (bord, ep) = if en_jeu { (WHITE, 3.0) } else { (C_PLAINE_BORD, 1.5) };
             draw_poly_lines(x, yc, 6, r, 30.0, ep, bord);
             texte_centre(&format!("{}%", k * 10), x, yc + r + 20.0, 17.0, if en_jeu { WHITE } else { LIGHTGRAY });
@@ -1105,6 +1116,7 @@ impl App {
                     self.ecran = Ecran::Menu;
                     return;
                 };
+                etat.ui.opacite_nation = self.reglages.opacite_nation();
                 etat.entrees();
                 etat.simuler();
                 etat.dessiner();
@@ -1158,6 +1170,7 @@ async fn main() {
                     etat.jeu.auto_level = true;
                 }
                 etat.ui.selection = Some(0);
+                etat.ui.opacite_nation = app.reglages.opacite_nation();
                 etat.simuler();
                 etat.dessiner();
             } else {
