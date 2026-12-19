@@ -27,7 +27,7 @@ pub struct Reglages {
 
 impl Default for Reglages {
     fn default() -> Self {
-        Reglages { nb_ia: 1, villes_total: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 1, attaques_max_ia: 3, plein_ecran: false, couleur_nation: 0, transparence_nation: 50, volume: 60 }
+        Reglages { nb_ia: 10, villes_total: 25, montagnes_pct: 12, taille: 1, vitesse_ia: 0, attaques_max_ia: 3, plein_ecran: false, couleur_nation: 0, transparence_nation: 50, volume: 60 }
     }
 }
 

@@ -47,7 +47,7 @@ attaques_max   = 3      # max 3 armees bleues en route en meme temps
 # Tout le reste (soldats neutres, IA, couts) est multiplie pareil : meme ratio qu'au debut.
 largeur           = 82
 hauteur           = 54
-iles_total        = 15   # nombre TOTAL d'iles (toi + IA + neutres)
+iles_total        = 25   # nombre TOTAL d'iles (toi + IA + neutres)
 distance_min_iles = 8    # distance minimale entre deux iles (en cases)
 ponts_max         = 6    # ponts max par ile (un par cote de l'hexagone)
 ponts_retires_pct = 30   # % de ponts retires au hasard pour creer des passages obliges
@@ -59,7 +59,7 @@ rayon_capitale    = 6    # ton ile de depart : l'ile conquise en reduit, sur ce 
 # Deux territoires sont voisins s'ils ont une frontiere commune praticable (pas de montagne).
 largeur                  = 96
 hauteur                  = 64
-territoires_total        = 15   # nombre TOTAL de territoires (toi + IA + neutres)
+territoires_total        = 25   # nombre TOTAL de territoires (toi + IA + neutres)
 distance_min_territoires = 8    # distance minimale entre deux capitales (en cases)
 montagnes_pct            = 10   # les montagnes peuvent fermer des frontieres
 rayon_mer                = 9    # ton archipel tombe dans une mer interieure (facon Mediterranee) de ce rayon
@@ -69,7 +69,7 @@ rayon_mer                = 9    # ton archipel tombe dans une mer interieure (fa
 # Ta capitale contient l'echelle d'avant en reduit. Les armees ne passent que par les routes spatiales.
 largeur           = 100
 hauteur           = 66
-lieux_total       = 15   # lieux au total (toi + IA + neutres)
+lieux_total       = 25   # lieux au total (toi + IA + neutres)
 distance_min      = 7    # distance minimale entre deux lieux (en cases)
 ponts_max         = 6    # routes max par lieu
 ponts_retires_pct = 30   # % de routes retirees au hasard

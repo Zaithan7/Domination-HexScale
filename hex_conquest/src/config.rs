@@ -59,7 +59,7 @@ pub struct ArchipelConfig {
 
 impl Default for ArchipelConfig {
     fn default() -> Self {
-        ArchipelConfig { largeur: 82, hauteur: 54, iles_total: 15, distance_min_iles: 8, ponts_max: 6, ponts_retires_pct: 30.0, rayon_capitale: 6 }
+        ArchipelConfig { largeur: 82, hauteur: 54, iles_total: 25, distance_min_iles: 8, ponts_max: 6, ponts_retires_pct: 30.0, rayon_capitale: 6 }
     }
 }
 
@@ -90,13 +90,13 @@ pub struct EspaceConfig {
 
 impl Default for EspaceConfig {
     fn default() -> Self {
-        EspaceConfig { largeur: 100, hauteur: 66, lieux_total: 15, distance_min: 7, ponts_max: 6, ponts_retires_pct: 30.0, rayon_capitale: 6 }
+        EspaceConfig { largeur: 100, hauteur: 66, lieux_total: 25, distance_min: 7, ponts_max: 6, ponts_retires_pct: 30.0, rayon_capitale: 6 }
     }
 }
 
 impl Default for ContinentConfig {
     fn default() -> Self {
-        ContinentConfig { largeur: 96, hauteur: 64, territoires_total: 15, distance_min_territoires: 8, montagnes_pct: 10.0, rayon_mer: 9 }
+        ContinentConfig { largeur: 96, hauteur: 64, territoires_total: 25, distance_min_territoires: 8, montagnes_pct: 10.0, rayon_mer: 9 }
     }
 }
 
