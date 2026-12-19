@@ -10,7 +10,7 @@ use crate::jeu::{Jeu, Proprio};
 
 const FICHIER_FIN: &str = "mes_parties.csv";
 const FICHIER_SUIVI: &str = "mes_parties_suivi.csv";
-const ENTETE_FIN: &str = "date,partie,seed,nb_ia,echelle,nom_echelle,issue,temps_jeu_s,temps_reel_s,vitesse_moy,lieux_a_toi,lieux_total,niveau_commandant,attaque,defense,xp,recuperation,revenus,vitesse,chance,coffres,meilleure_rarete,soldats_recuperes,temps_jeu_total_s,temps_reel_total_s";
+const ENTETE_FIN: &str = "date,partie,seed,nb_ia,echelle,nom_echelle,issue,temps_jeu_s,temps_reel_s,vitesse_moy,lieux_a_toi,lieux_total,niveau_commandant,attaque,defense,xp,recuperation,revenus,vitesse,chance,coffres,meilleure_rarete,soldats_recuperes,temps_jeu_total_s,temps_reel_total_s,coffres_achetes,objets_recycles,pieces";
 const ENTETE_SUIVI: &str = "date,partie,echelle,temps_jeu_total_s,temps_jeu_echelle_s,temps_reel_echelle_s,lieux_a_toi,lieux_total,prod_or_s,niveau_commandant,coffres";
 
 pub struct Suivi {
@@ -79,7 +79,7 @@ impl Suivi {
         let stats: Vec<String> = STATS.iter().map(|s| jeu.stat(*s).to_string()).collect();
         let meilleure = jeu.commandant.equipement.iter().flatten().chain(jeu.commandant.inventaire.iter()).map(|o| o.rarete).max();
         format!(
-            "{},{},{},{},{},{},{},{:.0},{:.0},{:.2},{},{},{},{},{},{},{:.0},{:.0},{:.0}",
+            "{},{},{},{},{},{},{},{:.0},{:.0},{:.2},{},{},{},{},{},{},{:.0},{:.0},{:.0},{},{},{}",
             date_utc(maintenant()),
             self.partie,
             jeu.seed,
@@ -99,6 +99,9 @@ impl Suivi {
             jeu.commandant.recuperes,
             jeu.temps_total,
             self.temps_reel_avant + self.temps_reel,
+            jeu.commandant.coffres_achetes,
+            jeu.commandant.recycles,
+            jeu.commandant.pieces,
         )
     }
 
@@ -125,12 +128,34 @@ impl Suivi {
         }
         let chemin = self.dossier.join(fichier);
         let nouveau = !chemin.exists();
+        if !nouveau {
+            entete_a_jour(&chemin, entete);
+        }
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&chemin) {
             if nouveau {
                 let _ = writeln!(f, "{entete}");
             }
             let _ = writeln!(f, "{ligne}");
         }
+    }
+}
+
+/// Un fichier ecrit par une ancienne version : si la nouvelle en-tete ne fait qu'ajouter des
+/// colonnes a la fin, on remplace la premiere ligne (les anciennes lignes restent lisibles).
+fn entete_a_jour(chemin: &std::path::Path, entete: &str) {
+    use std::io::BufRead;
+    let Ok(f) = std::fs::File::open(chemin) else { return };
+    let mut premiere = String::new();
+    if std::io::BufReader::new(f).read_line(&mut premiere).is_err() {
+        return;
+    }
+    let premiere = premiere.trim_end();
+    if premiere.is_empty() || premiere == entete || !entete.starts_with(premiere) {
+        return;
+    }
+    if let Ok(txt) = std::fs::read_to_string(chemin) {
+        let reste = txt.split_once('\n').map_or("", |(_, r)| r);
+        let _ = std::fs::write(chemin, format!("{entete}\n{reste}"));
     }
 }
 
@@ -176,6 +201,20 @@ mod tests {
         let l = s.ligne_fin(&j, "abandon");
         assert_eq!(l.split(',').count(), ENTETE_FIN.split(',').count(), "{l}");
         assert!(l.contains(",abandon,"));
+    }
+
+    #[test]
+    fn ancien_fichier_garde_ses_lignes() {
+        let dir = std::env::temp_dir().join(format!("hexc_entete_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let chemin = dir.join("x.csv");
+        std::fs::write(&chemin, "a,b\n1,2\n").unwrap();
+        entete_a_jour(&chemin, "a,b,c");
+        assert_eq!(std::fs::read_to_string(&chemin).unwrap(), "a,b,c\n1,2\n");
+        entete_a_jour(&chemin, "x,y"); // en-tete differente : on ne touche a rien
+        assert_eq!(std::fs::read_to_string(&chemin).unwrap(), "a,b,c\n1,2\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

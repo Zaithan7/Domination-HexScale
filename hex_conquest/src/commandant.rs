@@ -208,6 +208,10 @@ pub struct Commandant {
     pub coffres_ouverts: u32,
     /// soldats revenus a la capitale grace a la recuperation
     pub recuperes: f64,
+    /// pieces orange (gagnees en recyclant, depensees pour acheter des coffres)
+    pub pieces: u32,
+    pub coffres_achetes: u32,
+    pub recycles: u32,
 }
 
 /// Ou un objet tire d'un coffre a ete range.
@@ -248,6 +252,36 @@ impl Commandant {
         }
     }
 
+    /// Recycle l'objet n de l'inventaire : il disparait et rapporte des pieces orange.
+    pub fn recycler(&mut self, n: usize, cfg: &CoffresConfig) -> Option<u32> {
+        if n >= self.inventaire.len() {
+            return None;
+        }
+        let o = self.inventaire.remove(n);
+        let gain = valeur_recyclage(o.rarete, cfg);
+        self.pieces += gain;
+        self.recycles += 1;
+        Some(gain)
+    }
+
+    /// Objets de l'inventaire qui ne battent pas celui porte au meme emplacement.
+    pub fn en_trop(&self) -> Vec<usize> {
+        let porte = |o: &Objet| self.equipement[o.emplacement.index()].is_some_and(|e| e.rarete >= o.rarete);
+        self.inventaire.iter().enumerate().filter(|(_, o)| porte(o)).map(|(k, _)| k).collect()
+    }
+
+    /// Recycle tous les objets en trop : (nombre d'objets, pieces gagnees).
+    pub fn recycler_en_trop(&mut self, cfg: &CoffresConfig) -> (u32, u32) {
+        let (mut n, mut gain) = (0, 0);
+        for k in self.en_trop().into_iter().rev() {
+            if let Some(g) = self.recycler(k, cfg) {
+                n += 1;
+                gain += g;
+            }
+        }
+        (n, gain)
+    }
+
     /// Equipe l'objet n de l'inventaire (echange avec celui porte).
     pub fn equiper(&mut self, n: usize) {
         if n >= self.inventaire.len() {
@@ -272,6 +306,16 @@ pub fn probas(chance: u32, cfg_c: &CommandantConfig, cfg: &CoffresConfig) -> [f6
         *v = a + (b - a) * k;
     }
     p
+}
+
+/// Pieces orange que rapporte un objet recycle.
+pub fn valeur_recyclage(r: Rarete, cfg: &CoffresConfig) -> u32 {
+    cfg.recyclage.get(r as usize).copied().unwrap_or(0)
+}
+
+/// Prix du prochain coffre quand on en a deja achete `achetes`.
+pub fn prix_coffre(achetes: u32, cfg: &CoffresConfig) -> u32 {
+    cfg.prix.get(achetes as usize).or(cfg.prix.last()).copied().unwrap_or(100)
 }
 
 pub fn tirer_rarete(chance: u32, cfg_c: &CommandantConfig, cfg: &CoffresConfig, alea: &mut Alea) -> Rarete {
@@ -338,6 +382,29 @@ mod tests {
         let mut cmd = Commandant::default();
         cmd.points_places[Stat::Xp.index()] = 10;
         assert_eq!(cmd.valeur(Stat::Xp, &c), 10, "1 de base + 10 = 11 XP par soldat");
+    }
+
+    #[test]
+    fn recyclage_et_prix() {
+        let k = CoffresConfig::default();
+        let vals: Vec<u32> = RARETES.iter().map(|r| valeur_recyclage(*r, &k)).collect();
+        assert_eq!(vals, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        let prix: Vec<u32> = (0..16).map(|n| prix_coffre(n, &k)).collect();
+        assert_eq!(prix, vec![10, 13, 15, 17, 20, 25, 30, 35, 50, 60, 75, 90, 100, 100, 100, 100], "reste a 100");
+        let mut c = Commandant::default();
+        let o = |e, r| Objet { emplacement: e, rarete: r };
+        c.ranger(o(Emplacement::Arme, Rarete::Bleu));
+        c.ranger(o(Emplacement::Arme, Rarete::Blanc)); // en trop
+        c.ranger(o(Emplacement::Arme, Rarete::Vert)); // en trop
+        c.ranger(o(Emplacement::Casque, Rarete::Jaune));
+        c.inventaire.push(o(Emplacement::Bottes, Rarete::Rose)); // rien de porte : on le garde
+        assert_eq!(c.en_trop(), vec![0, 1]);
+        assert_eq!(c.recycler_en_trop(&k), (2, 3), "blanc 1 + vert 2");
+        assert_eq!(c.pieces, 3);
+        assert_eq!(c.inventaire.len(), 1, "les bottes roses restent");
+        assert_eq!(c.recycler(0, &k), Some(5));
+        assert_eq!(c.recycler(0, &k), None, "inventaire vide");
+        assert_eq!((c.pieces, c.recycles), (8, 3));
     }
 
     #[test]

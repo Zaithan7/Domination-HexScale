@@ -140,6 +140,8 @@ pub struct CoffresConfig {
     pub proba_chance_0: Vec<f64>,   // % par rarete a chance 0
     pub proba_chance_max: Vec<f64>, // % par rarete a chance max
     pub lignes_chance_max: u32,     // objets par coffre quand la chance est au max
+    pub recyclage: Vec<u32>,        // pieces orange gagnees en recyclant un objet, par rarete
+    pub prix: Vec<u32>,             // prix du 1er, 2e, 3e... coffre achete ; le dernier prix reste ensuite
 }
 
 impl Default for CoffresConfig {
@@ -150,6 +152,8 @@ impl Default for CoffresConfig {
             proba_chance_0: vec![75.0, 15.0, 5.0, 4.0, 1.0, 0.0, 0.0, 0.0],
             proba_chance_max: vec![0.0, 0.0, 0.0, 75.0, 15.0, 5.0, 4.0, 1.0],
             lignes_chance_max: 3,
+            recyclage: vec![1, 2, 3, 4, 5, 6, 7, 8],
+            prix: vec![10, 13, 15, 17, 20, 25, 30, 35, 50, 60, 75, 90, 100],
         }
     }
 }

@@ -19,6 +19,7 @@ mod tests {
     /// Le bot : joue comme un joueur prudent.
     /// - auto level up des villes ON
     /// - place ses points de commandant a tour de role dans les 7 stats
+    /// - recycle les objets en trop et achete un coffre des qu'il peut
     /// - attaque la cible la plus proche qu'il est sur de prendre, 4 armees max en meme temps
     fn bot(j: &mut Jeu) {
         j.auto_level = true;
@@ -27,6 +28,11 @@ mod tests {
             let _ = j.depenser_point(STATS[(j.commandant.niveau as usize + k) % STATS.len()]);
             k += 1;
         }
+        j.recycler_en_trop();
+        while j.acheter_coffre().is_ok() {
+            j.recycler_en_trop();
+        }
+        j.coffres_a_montrer.clear();
         let en_route = j.armees.iter().filter(|a| a.proprio == Proprio::Joueur).count();
         if en_route >= 4 {
             return;
@@ -84,7 +90,7 @@ mod tests {
         std::fs::write(format!("{dossier}/commandant.csv"), csv).unwrap();
 
         // 3. Parties jouees par le bot
-        let mut parties = String::from("partie,seed,nb_ia,t_total_s,echelle,t_echelle_s,villes_joueur,villes_total,niveau_moyen,niveau_max,prod_or_s,points_commandant,degats_pct,vitesse_pct,revenus_pct,villes_ia,coffres,meilleure_rarete\n");
+        let mut parties = String::from("partie,seed,nb_ia,t_total_s,echelle,t_echelle_s,villes_joueur,villes_total,niveau_moyen,niveau_max,prod_or_s,points_commandant,degats_pct,vitesse_pct,revenus_pct,villes_ia,coffres,meilleure_rarete,coffres_achetes,pieces\n");
         let mut echelles = String::from("partie,seed,nb_ia,echelle,duree_s,issue,t_total_s\n");
         let mut partie = 0;
         for nb_ia in [1usize, 3, 5, 10] {
@@ -110,7 +116,7 @@ mod tests {
                         let villes_ia = j.villes.iter().filter(|v| v.proprio.est_ia()).count();
                         writeln!(
                             parties,
-                            "{partie},{seed},{nb_ia},{:.0},{},{:.0},{},{},{:.2},{},{:.3e},{},{},{},{},{},{},{}",
+                            "{partie},{seed},{nb_ia},{:.0},{},{:.0},{},{},{:.2},{},{:.3e},{},{},{},{},{},{},{},{},{}",
                             j.temps_total,
                             j.echelle.numero(),
                             t_echelle,
@@ -125,7 +131,9 @@ mod tests {
                             (j.bonus_revenus() * 100.0).round(),
                             villes_ia,
                             j.commandant.coffres_ouverts,
-                            j.commandant.equipement.iter().flatten().map(|o| o.rarete as usize).max().map_or(-1, |r| r as i64)
+                            j.commandant.equipement.iter().flatten().map(|o| o.rarete as usize).max().map_or(-1, |r| r as i64),
+                            j.commandant.coffres_achetes,
+                            j.commandant.pieces
                         )
                         .unwrap();
                         prochain_releve += 10.0;

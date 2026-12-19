@@ -654,6 +654,7 @@ impl Jeu {
             Some(i) if self.villes[i].proprio == Proprio::Joueur => {
                 self.coffre = None;
                 self.ouvrir_coffre();
+                self.evenements.push(Evenement::Coffre);
             }
             Some(_) => {}
             None => {
@@ -689,7 +690,35 @@ impl Jeu {
         if self.coffres_a_montrer.len() < 8 {
             self.coffres_a_montrer.push(obtenus);
         }
-        self.evenements.push(Evenement::Coffre);
+    }
+
+    /// Prix du prochain coffre achete (il monte a chaque achat).
+    pub fn prix_coffre(&self) -> u32 {
+        crate::commandant::prix_coffre(self.commandant.coffres_achetes, &self.cfg.coffres)
+    }
+
+    /// Achete un coffre avec les pieces orange et l'ouvre tout de suite.
+    pub fn acheter_coffre(&mut self) -> Result<u32, String> {
+        let prix = self.prix_coffre();
+        if self.commandant.pieces < prix {
+            return Err(format!("Il te faut {prix} pieces (tu en as {})", self.commandant.pieces));
+        }
+        self.commandant.pieces -= prix;
+        self.commandant.coffres_achetes += 1;
+        self.ouvrir_coffre();
+        Ok(prix)
+    }
+
+    /// Recycle l'objet n de l'inventaire en pieces orange.
+    pub fn recycler(&mut self, n: usize) -> Option<u32> {
+        let cfg = self.cfg.coffres.clone();
+        self.commandant.recycler(n, &cfg)
+    }
+
+    /// Recycle les objets qui ne battent pas ceux portes : (objets, pieces).
+    pub fn recycler_en_trop(&mut self) -> (u32, u32) {
+        let cfg = self.cfg.coffres.clone();
+        self.commandant.recycler_en_trop(&cfg)
     }
 
     // ------------------------------------------------------------- armees
@@ -1216,6 +1245,30 @@ mod tests {
         j.ouvrir_coffre();
         assert_eq!(j.coffres_a_montrer[1].len(), 3);
         assert!(j.coffres_a_montrer[1].iter().all(|(o, _)| o.rarete >= crate::commandant::Rarete::Jaune));
+    }
+
+    #[test]
+    fn acheter_un_coffre_avec_les_pieces() {
+        let mut j = jeu_test();
+        assert_eq!(j.prix_coffre(), 10);
+        assert!(j.acheter_coffre().is_err(), "0 piece");
+        j.commandant.pieces = 9;
+        assert!(j.acheter_coffre().is_err(), "9 < 10");
+        j.commandant.pieces = 30;
+        assert_eq!(j.acheter_coffre(), Ok(10));
+        assert_eq!(j.prix_coffre(), 13, "le prix monte");
+        assert_eq!(j.acheter_coffre(), Ok(13));
+        assert_eq!(j.commandant.pieces, 7);
+        assert_eq!((j.commandant.coffres_achetes, j.commandant.coffres_ouverts), (2, 2));
+        assert_eq!(j.coffres_a_montrer.len(), 2, "chaque coffre achete s'ouvre avec l'animation");
+        assert!(!j.evenements.contains(&Evenement::Coffre), "pas de son de capture pour un coffre achete");
+        // recycler tout ce qui est en trop rapporte des pieces
+        let avant = j.commandant.pieces;
+        let n = j.commandant.en_trop().len() as u32;
+        let (r, g) = j.recycler_en_trop();
+        assert_eq!(r, n);
+        assert_eq!(j.commandant.pieces, avant + g);
+        assert!(j.commandant.en_trop().is_empty());
     }
 
     #[test]

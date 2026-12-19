@@ -102,6 +102,11 @@ intervalle_s      = 90     # un coffre toutes les 90 s de jeu (un seul a la fois
 proba_chance_0    = [75,   15,  5,   4,    1,   0,     0,    0]
 proba_chance_max  = [0,    0,   0,   75,   15,  5,     4,    1]
 lignes_chance_max = 3      # a chance max : 3 objets par coffre
+# Recyclage : un objet de l'inventaire se change en pieces orange (clic droit dans l'inventaire).
+#                    Blanc Vert Bleu Jaune Rose Violet Rouge Noir
+recyclage         = [1,    2,   3,   4,    5,   6,     7,    8]
+# Avec les pieces, tu achetes un coffre. Le prix monte a chaque achat, puis reste au dernier prix.
+prix              = [10, 13, 15, 17, 20, 25, 30, 35, 50, 60, 75, 90, 100]
 
 # ---------------------------------------------------------------------
 #  Stats des villes par niveau
