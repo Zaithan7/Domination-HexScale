@@ -34,8 +34,6 @@ const C_JOUEUR: Color = Color::new(0.95, 0.55, 0.12, 1.0);
 const C_MONTAGNE: Color = Color::new(0.55, 0.55, 0.57, 1.0);
 const C_MONTAGNE_BORD: Color = Color::new(0.42, 0.42, 0.44, 1.0);
 const VITESSES: [f64; 4] = [1.0, 2.0, 3.0, 5.0];
-const C_SABLE: Color = Color::new(0.93, 0.80, 0.30, 1.0);
-const C_SABLE_BORD: Color = Color::new(0.78, 0.65, 0.20, 1.0);
 /// Duree de l'animation de dezoom (secondes).
 const DUREE_DEZOOM: f64 = 2.2;
 const C_NEUTRE: Color = Color::new(0.62, 0.62, 0.66, 1.0);
@@ -405,13 +403,7 @@ impl Etat {
             if p.x < -r * 2.0 || p.y < -r * 2.0 || p.x > screen_width() + r * 2.0 || p.y > screen_height() + r * 2.0 {
                 continue;
             }
-            // archipel : tes iles et les ponts en vert, les autres iles en jaune (sable)
-            let a_toi = |c: Case| match &self.jeu.archipel {
-                Some(a) => a.ile_a(&self.jeu.carte, c).is_none_or(|i| self.jeu.villes[i].proprio == Proprio::Joueur),
-                None => true,
-            };
             let (fond, bord) = match self.jeu.carte.terrain(c) {
-                Terrain::Plaine if !a_toi(c) => (C_SABLE, C_SABLE_BORD),
                 Terrain::Plaine => (C_PLAINE, C_PLAINE_BORD),
                 Terrain::Ocean => (C_OCEAN, C_OCEAN_BORD),
                 Terrain::Montagne => (C_MONTAGNE, C_MONTAGNE_BORD),

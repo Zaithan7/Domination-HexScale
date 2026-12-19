@@ -44,18 +44,9 @@ impl Pont {
 
 pub struct Archipel {
     pub ponts: Vec<Pont>,
-    /// Pour chaque case de la carte : l'ile a laquelle elle appartient, sinon None (ocean ou pont).
-    pub ile_de_case: Vec<Option<usize>>,
 }
 
 impl Archipel {
-    pub fn ile_a(&self, carte: &Carte, c: Case) -> Option<usize> {
-        if !carte.dans(c) {
-            return None;
-        }
-        self.ile_de_case[(c.row * carte.largeur + c.col) as usize]
-    }
-
     pub fn nb_ponts(&self, ile: usize) -> usize {
         self.ponts.iter().filter(|p| p.autre(ile).is_some()).count()
     }
@@ -297,7 +288,7 @@ pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, alea: &mut Al
         }
     }
     let carte = Carte { largeur: l, hauteur: h, cases };
-    Some((carte, centres, Archipel { ponts, ile_de_case }))
+    Some((carte, centres, Archipel { ponts }))
 }
 
 impl Jeu {
