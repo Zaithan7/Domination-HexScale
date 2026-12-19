@@ -60,6 +60,14 @@ pub enum Evenement {
     Capitulation,
 }
 
+/// Un combat a montrer a l'ecran (etincelles, onde) : vide par l'affichage a chaque image.
+#[derive(Clone, Copy, Debug)]
+pub struct Impact {
+    pub ville: usize,
+    /// la ville a change de proprietaire
+    pub capture: bool,
+}
+
 pub struct Armee {
     pub proprio: Proprio,
     pub soldats: f64,
@@ -149,6 +157,8 @@ pub struct Jeu {
     pub(crate) ia_chrono: f64,
     /// Evenements a jouer en son (vides par l'affichage).
     pub evenements: Vec<Evenement>,
+    /// combats recents pour les effets visuels (limite a 128 : le bot de mesure ne les vide jamais)
+    pub impacts: Vec<Impact>,
     pub(crate) ia_chrono_niveau: f64, // temps depuis la derniere amelioration gratuite des IA
     /// moment (temps_total) ou les derniers lieux ont capitule, pour l'afficher
     pub capitulation_a: Option<f64>,
@@ -300,6 +310,7 @@ impl Jeu {
                 evenements: Vec::new(),
                 ia_chrono_niveau: 0.0,
                 capitulation_a: None,
+                impacts: Vec::new(),
                 ia_capitales: (1..=nb_ia).collect(),
                 attaque_min_ia,
                 mult: 1.0,
@@ -481,6 +492,10 @@ impl Jeu {
             if let Proprio::Ia(k) = a.proprio {
                 self.verifier_elimination(k);
             }
+        }
+        if self.impacts.len() < 128 {
+            let capture = self.villes[a.cible].proprio != def_proprio;
+            self.impacts.push(Impact { ville: a.cible, capture });
         }
         if joueur_implique {
             self.gagner_xp(morts * xp_soldat);
