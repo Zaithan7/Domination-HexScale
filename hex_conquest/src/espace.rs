@@ -179,14 +179,14 @@ mod tests {
                 e = suivante;
                 let (u_apres, _) = j.prod_totale();
                 assert!(((u_avant - u_apres) / u_avant).abs() < 1e-9, "{e:?} : rendement garde");
-                assert_eq!(j.villes.len(), 25, "{e:?}");
+                assert_eq!(j.villes.len(), j.lieux_voulus(e), "{e:?}");
                 assert!(j.villes[0].nom.contains(&nom), "{e:?} : ta nation garde son nom");
                 for id in 0..3 {
                     assert_eq!(j.villes[id + 1].proprio, Proprio::Ia(id));
                 }
                 let a = j.liaisons.as_ref().unwrap();
                 let aretes: Vec<(usize, usize)> = a.liens.iter().map(|p| (p.a, p.b)).collect();
-                assert!(connexe(25, &aretes), "{e:?} : tout est relie");
+                assert!(connexe(j.villes.len(), &aretes), "{e:?} : tout est relie");
                 for p in &a.liens {
                     assert!(p.cases.windows(2).all(|w| w[0].distance(w[1]) == 1), "{e:?} : route continue");
                     assert!(p.cases.iter().all(|c| j.carte.est_plaine(*c)), "{e:?} : route praticable");

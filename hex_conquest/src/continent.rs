@@ -192,7 +192,7 @@ mod tests {
             let nb_ia = crate::jeu::CHOIX_IA[(seed % 4) as usize];
             let j = continent(seed, nb_ia);
             assert_eq!(j.echelle, Echelle::Continent);
-            assert_eq!(j.villes.len(), 25);
+            assert_eq!(j.villes.len(), j.lieux_voulus(Echelle::Continent));
             assert_eq!(j.nb_villes(Proprio::Joueur), 1);
             let l = j.liaisons.as_ref().unwrap();
             for (i, v) in j.villes.iter().enumerate() {

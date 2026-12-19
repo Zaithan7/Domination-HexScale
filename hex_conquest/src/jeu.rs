@@ -56,6 +56,8 @@ pub enum Evenement {
     Amelioration,
     /// ton commandant gagne un point
     Point,
+    /// tu tiens assez de lieux : tous les autres se rendent
+    Capitulation,
 }
 
 pub struct Armee {
@@ -148,6 +150,8 @@ pub struct Jeu {
     /// Evenements a jouer en son (vides par l'affichage).
     pub evenements: Vec<Evenement>,
     pub(crate) ia_chrono_niveau: f64, // temps depuis la derniere amelioration gratuite des IA
+    /// moment (temps_total) ou les derniers lieux ont capitule, pour l'afficher
+    pub capitulation_a: Option<f64>,
     pub(crate) ia_capitales: Vec<usize>, // capitale de chaque IA (centre de son expansion)
     /// Echelle des valeurs : 1 sur l'ile. Sur l'archipel, production, soldats, or et couts
     /// sont multiplies par ce facteur (= le rendement de toutes tes villes de l'ile).
@@ -295,6 +299,7 @@ impl Jeu {
                 ia_chrono: 0.0,
                 evenements: Vec::new(),
                 ia_chrono_niveau: 0.0,
+                capitulation_a: None,
                 ia_capitales: (1..=nb_ia).collect(),
                 attaque_min_ia,
                 mult: 1.0,
@@ -373,6 +378,8 @@ impl Jeu {
         if self.auto_level {
             self.ameliorer_tout(Proprio::Joueur);
         }
+
+        self.verifier_capitulation();
 
         // IA
         if self.nb_ia > 0 {
@@ -753,6 +760,25 @@ impl Jeu {
         (u * b * self.mult, g * b * self.mult)
     }
 
+    /// Quand tu tiens `capitulation_pct` % des lieux, tous les autres se rendent (sans perdre de niveau)
+    /// et les armees ennemies en route rentrent chez elles. Evite la longue fin sans enjeu.
+    pub fn verifier_capitulation(&mut self) {
+        let pct = self.cfg.jeu.capitulation_pct;
+        if pct <= 0.0 || self.villes.is_empty() || self.gagne() {
+            return;
+        }
+        let a_toi = self.nb_villes_joueur() as f64;
+        if a_toi * 100.0 < pct * self.villes.len() as f64 {
+            return;
+        }
+        for v in &mut self.villes {
+            v.proprio = Proprio::Joueur;
+        }
+        self.armees.retain(|a| a.proprio == Proprio::Joueur);
+        self.capitulation_a = Some(self.temps_total);
+        self.evenements.push(Evenement::Capitulation);
+    }
+
     pub fn gagne(&self) -> bool {
         self.villes.iter().all(|v| v.proprio == Proprio::Joueur)
     }
@@ -930,6 +956,28 @@ mod tests {
         j.tick();
         j.tick();
         assert!(j.armees.is_empty(), "arrivee apres {cases} cases x 3 s");
+    }
+
+    #[test]
+    fn a_80_pourcent_les_autres_capitulent() {
+        let mut j = jeu_test();
+        let n = j.villes.len();
+        let seuil = (n * 80).div_ceil(100);
+        // juste sous le seuil : rien ne se passe
+        for i in 0..n {
+            j.villes[i].proprio = if i < seuil - 1 { Proprio::Joueur } else { Proprio::Neutre };
+        }
+        j.villes[n - 1].proprio = Proprio::Ia(0);
+        let niveau = j.villes[n - 1].level;
+        j.verifier_capitulation();
+        assert!(!j.gagne() && j.capitulation_a.is_none());
+        // au seuil : tout se rend, sans perte de niveau
+        j.villes[seuil - 1].proprio = Proprio::Joueur;
+        j.verifier_capitulation();
+        assert!(j.gagne());
+        assert!(j.capitulation_a.is_some());
+        assert_eq!(j.villes[n - 1].level, niveau, "une capitulation ne coute pas de niveau");
+        assert!(j.evenements.contains(&Evenement::Capitulation));
     }
 
     #[test]

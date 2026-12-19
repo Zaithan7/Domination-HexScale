@@ -373,6 +373,17 @@ impl Jeu {
     /// Dezoom vers l'echelle suivante (toute la carte doit etre a toi).
     /// Le rendement (or et soldats par seconde) de tous tes lieux est garde dans ta nouvelle
     /// capitale, et tout le reste est multiplie par le meme facteur (meme ratio qu'au debut).
+    /// Nombre de lieux d'une echelle superieure (toujours au moins 2 de plus que les nations).
+    pub fn lieux_voulus(&self, e: Echelle) -> usize {
+        match e {
+            Echelle::Ile => self.cfg.jeu.villes_total,
+            Echelle::Archipel => self.cfg.archipel.iles_total,
+            Echelle::Continent => self.cfg.continent.territoires_total,
+            _ => self.cfg.espace.lieux_total,
+        }
+        .max(self.nb_ia + 2)
+    }
+
     pub fn passer_echelle_suivante(&mut self) -> Result<Echelle, String> {
         let Some(suivante) = self.echelle.suivante() else {
             return Err(format!("{} est la derniere echelle", self.echelle.nom()));
@@ -395,12 +406,7 @@ impl Jeu {
 
         let mut alea = Alea::new(self.seed ^ 0xA5A5_5A5A_1234_5678 ^ (suivante.numero() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let nb_ia = self.nb_ia;
-        let nb = match suivante {
-            Echelle::Archipel => self.cfg.archipel.iles_total,
-            Echelle::Continent => self.cfg.continent.territoires_total,
-            _ => self.cfg.espace.lieux_total,
-        }
-        .max(nb_ia + 2);
+        let nb = self.lieux_voulus(suivante);
         // la carte conquise : ta capitale en reprend la forme, l'animation la reduit dedans
         let liens: Vec<(usize, usize)> = self.liaisons.as_ref().map(|l| l.liens.iter().map(|p| (p.a, p.b)).collect()).unwrap_or_default();
         let empreinte = Empreinte::depuis(&self.carte, &self.villes.iter().map(|v| v.case).collect::<Vec<_>>(), &liens);
@@ -483,6 +489,7 @@ impl Jeu {
         self.ia_capitales = (1..=nb_ia).collect();
         self.ia_chrono = 0.0;
         self.ia_chrono_niveau = 0.0;
+        self.capitulation_a = None;
         self.rapport(
             format!(
                 "DEZOOM vers {} : tes {nb_lieux} {} deviennent {} (meme production, echelle x{})",

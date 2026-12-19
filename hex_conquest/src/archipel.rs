@@ -100,7 +100,7 @@ mod tests {
             let mut j = ile_gagnee(seed, nb_ia);
             assert_eq!(j.passer_echelle_suivante().unwrap(), Echelle::Archipel);
             let a = j.liaisons.as_ref().unwrap();
-            assert_eq!(j.villes.len(), 25);
+            assert_eq!(j.villes.len(), j.lieux_voulus(Echelle::Archipel));
             assert_eq!(j.nb_villes(Proprio::Joueur), 1);
             for id in 0..nb_ia {
                 assert_eq!(j.villes[id + 1].proprio, Proprio::Ia(id));

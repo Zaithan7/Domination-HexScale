@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-macroquad = { version = "0.4", features = ["audio"] }
+macroquad = "0.4"
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "0.8"
+
+# Le son (fonction "audio" de macroquad) sur Windows et macOS.
+# Sous Linux il faudrait ALSA (libasound) : les tests et les captures sous WSL s'en passent.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+macroquad = { version = "0.4", features = ["audio"] }

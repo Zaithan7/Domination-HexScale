@@ -433,6 +433,7 @@ impl Etat {
                 Evenement::Perte => Son::Perte,
                 Evenement::Amelioration => Son::Amelioration,
                 Evenement::Point => Son::Point,
+                Evenement::Capitulation => Son::Victoire,
             });
         }
         let fin = self.jeu.gagne() || self.jeu.perdu();
@@ -905,6 +906,9 @@ impl Etat {
             let e = self.jeu.echelle;
             draw_rectangle(cx - 300.0, cy - 60.0, 600.0, 120.0, C_UI);
             texte_centre(e.victoire(), cx, cy - 15.0, 40.0, C_ACCENT);
+            if self.jeu.capitulation_a.is_some() {
+                texte_centre(&format!("Tu tenais {} % des lieux : les derniers ont capitule", self.jeu.cfg.jeu.capitulation_pct.round()), cx, cy - 72.0, 20.0, WHITE);
+            }
             match e.suivante() {
                 Some(s) => texte_centre(&format!("ENTREE : dezoomer vers {}", s.nom()), cx, cy + 18.0, 24.0, YELLOW),
                 None => texte_centre("Tu as conquis l'univers. Fin de la demo !", cx, cy + 18.0, 22.0, YELLOW),
