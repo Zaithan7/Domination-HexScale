@@ -63,6 +63,20 @@ impl Case {
         Case::depuis_cube(q as i32, r as i32)
     }
 
+    /// Toutes les cases a `r` cases au plus de celle-ci.
+    pub fn disque(self, r: i32) -> Vec<Case> {
+        let mut v = Vec::new();
+        for row in (self.row - r)..=(self.row + r) {
+            for col in (self.col - r - 1)..=(self.col + r + 1) {
+                let c = Case::new(col, row);
+                if c.distance(self) <= r {
+                    v.push(c);
+                }
+            }
+        }
+        v
+    }
+
     /// Ligne droite de cases de `self` a `o` (incluses), sans trou : sert a tracer les ponts.
     pub fn ligne(self, o: Case) -> Vec<Case> {
         let n = self.distance(o);
@@ -179,7 +193,7 @@ impl Carte {
         }
     }
 
-    fn garder_plus_grande_ile(&mut self) {
+    pub(crate) fn garder_plus_grande_ile(&mut self) {
         let mut vu = vec![false; self.cases.len()];
         let mut meilleure: Vec<Case> = Vec::new();
         for depart in self.toutes_les_cases().collect::<Vec<_>>() {
@@ -217,9 +231,21 @@ impl Carte {
     /// la plus proche en marchant sur la terre (`sources` = cases des villes).
     /// Renvoie, pour chaque case, l'index de la ville de sa region (None = ocean).
     pub fn regions(&self, sources: &[Case]) -> Vec<Option<usize>> {
+        self.regions_noyau(sources, &[])
+    }
+
+    /// Comme `regions`, mais les cases de terre du `noyau` appartiennent d'office a la region 0
+    /// (ta capitale : la carte conquise d'avant, en reduit).
+    pub fn regions_noyau(&self, sources: &[Case], noyau: &[Case]) -> Vec<Option<usize>> {
         let idx = |c: Case| (c.row * self.largeur + c.col) as usize;
         let mut region = vec![None; self.cases.len()];
         let mut file = VecDeque::new();
+        for &c in noyau {
+            if self.dans(c) && self.terrain(c) != Terrain::Ocean && region[idx(c)].is_none() {
+                region[idx(c)] = Some(0);
+                file.push_back(c);
+            }
+        }
         for (i, &c) in sources.iter().enumerate() {
             if self.dans(c) && region[idx(c)].is_none() {
                 region[idx(c)] = Some(i);
@@ -236,6 +262,14 @@ impl Carte {
             }
         }
         region
+    }
+
+    /// Change le terrain d'une case (ignore les cases hors carte et le bord, toujours vide).
+    pub fn poser(&mut self, c: Case, t: Terrain) {
+        if c.col >= 1 && c.row >= 1 && c.col < self.largeur - 1 && c.row < self.hauteur - 1 {
+            let i = (c.row * self.largeur + c.col) as usize;
+            self.cases[i] = t;
+        }
     }
 
     pub fn nb_plaines(&self) -> usize {

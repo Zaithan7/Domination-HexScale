@@ -146,6 +146,12 @@ pub struct Jeu {
     pub souvenirs: Vec<Case>,
     /// Le dernier dezoom : l'ancienne carte et ou elle tombe dans la nouvelle (pour l'animation).
     pub transition: Option<crate::echelle::Transition>,
+    /// Disque de ta capitale (centre, rayon) ou l'ancienne carte est posee en reduit.
+    pub zone_capitale: Option<(Case, i32)>,
+    /// Cases de route spatiale posees sur le vide (dessinees en fines routes).
+    pub routes: Vec<bool>,
+    /// Soleil du systeme solaire (pour dessiner les orbites).
+    pub etoile: Option<Case>,
     /// Region de chaque case (index de la ville la plus proche par la terre), voir `Carte::regions`.
     pub regions: Vec<Option<usize>>,
     /// Couleur de nation du joueur (index dans `couleurs::PALETTE`).
@@ -277,6 +283,9 @@ impl Jeu {
                 nom_capitale,
                 souvenirs: Vec::new(),
                 transition: None,
+                zone_capitale: None,
+                routes: Vec::new(),
+                etoile: None,
                 regions,
                 couleur_joueur: couleur,
                 couleurs_ia: couleurs,
@@ -564,11 +573,7 @@ impl Jeu {
         if n < 1.0 {
             return Err("Pas assez de soldats".into());
         }
-        let erreur = match self.echelle {
-            Echelle::Ile => "Aucun chemin libre (ocean, montagnes ou villes)",
-            Echelle::Archipel => "Pas de pont : il faut un pont depuis une de tes iles",
-            Echelle::Continent => "Pas de frontiere commune : il faut passer par tes territoires",
-        };
+        let erreur = self.echelle.sans_chemin();
         let chemin = self.chemin(depart, cible).ok_or(erreur)?;
         let (bonus_degats, sec_par_case) = match proprio {
             Proprio::Joueur => (self.bonus_degats(), self.sec_par_case()),

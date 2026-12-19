@@ -17,6 +17,8 @@ pub struct Config {
     pub archipel: ArchipelConfig,
     #[serde(default)]
     pub continent: ContinentConfig,
+    #[serde(default)]
+    pub espace: EspaceConfig,
     pub niveaux: Vec<NiveauConfig>,
 }
 
@@ -68,11 +70,31 @@ pub struct ContinentConfig {
     pub territoires_total: usize,      // nombre TOTAL de territoires (toi + IA + neutres)
     pub distance_min_territoires: i32, // distance minimale entre deux capitales (en cases)
     pub montagnes_pct: f32,            // % de montagnes (elles peuvent fermer des frontieres)
+    pub rayon_mer: i32,                // rayon de la mer interieure ou tombe ton archipel (en cases)
+}
+
+/// Echelles 4 a 7 : systeme solaire, secteur, galaxie, univers.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct EspaceConfig {
+    pub largeur: i32,
+    pub hauteur: i32,
+    pub lieux_total: usize,      // planetes / systemes / secteurs / galaxies au total (toi + IA + neutres)
+    pub distance_min: i32,       // distance minimale entre deux lieux (en cases)
+    pub ponts_max: usize,        // routes max par lieu (6 max)
+    pub ponts_retires_pct: f32,  // % de routes retirees au hasard (passages obliges)
+    pub rayon_capitale: i32,     // rayon de ta capitale, ou l'echelle d'avant est posee en reduit
+}
+
+impl Default for EspaceConfig {
+    fn default() -> Self {
+        EspaceConfig { largeur: 100, hauteur: 66, lieux_total: 25, distance_min: 7, ponts_max: 6, ponts_retires_pct: 30.0, rayon_capitale: 6 }
+    }
 }
 
 impl Default for ContinentConfig {
     fn default() -> Self {
-        ContinentConfig { largeur: 84, hauteur: 56, territoires_total: 25, distance_min_territoires: 8, montagnes_pct: 10.0 }
+        ContinentConfig { largeur: 96, hauteur: 64, territoires_total: 25, distance_min_territoires: 8, montagnes_pct: 10.0, rayon_mer: 9 }
     }
 }
 

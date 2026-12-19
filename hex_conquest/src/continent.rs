@@ -12,27 +12,67 @@
 use crate::alea::Alea;
 use crate::carte::{Carte, Case, Terrain};
 use crate::config::ContinentConfig;
-use crate::echelle::{Liaison, Liaisons};
+use crate::echelle::{Empreinte, Liaison, Liaisons, Monde};
+use crate::reseau::CASE;
 
 /// Genere le continent : `n` territoires (le 0 au joueur, les 1..=nb_ia aux IA, le plus loin
 /// possible les uns des autres) et leurs frontieres praticables.
 /// Renvoie None si le tirage ne convient pas (on reessaie avec un autre).
-pub fn generer(cfg: &ContinentConfig, n: usize, nb_ia: usize, alea: &mut Alea) -> Option<(Carte, Vec<Case>, Liaisons)> {
-    let carte = Carte::generer_ile(cfg.largeur.max(30), cfg.hauteur.max(20), cfg.montagnes_pct, alea);
+///
+/// Facon Mediterranee : au milieu, une mer interieure ou tombe ton archipel conquis en reduit
+/// (ses iles, sa mer, ses ponts), relie au continent par quelques isthmes. C'est ton territoire.
+pub fn generer(cfg: &ContinentConfig, n: usize, nb_ia: usize, empreinte: Option<&Empreinte>, alea: &mut Alea) -> Option<Monde> {
+    let mut carte = Carte::generer_ile(cfg.largeur.max(30), cfg.hauteur.max(20), cfg.montagnes_pct, alea);
+    let milieu = Case::new(carte.largeur / 2, carte.hauteur / 2);
+    let r = cfg.rayon_mer.clamp(3, 16);
+
+    // 1. La mer interieure, aux cotes irregulieres, puis on garde la plus grande terre.
+    for c in milieu.disque(r + 3) {
+        let d = c.distance(milieu);
+        if d <= r + 1 || alea.f32() < if d == r + 2 { 0.65 } else { 0.3 } {
+            carte.poser(c, Terrain::Ocean);
+        }
+    }
+    carte.garder_plus_grande_ile();
     if carte.nb_plaines() < n * 20 {
         return None;
     }
 
-    // 1. Capitales : la tienne au milieu du continent, avec plus de place autour
-    //    (ton territoire, ou tombe ton archipel conquis, est le plus grand) ; les autres bien espacees.
-    let milieu = Case::new(carte.largeur / 2, carte.hauteur / 2);
-    let toi = carte
-        .toutes_les_cases()
-        .filter(|c| carte.est_plaine(*c) && c.voisins().iter().all(|v| carte.terrain(*v) != Terrain::Ocean))
-        .min_by_key(|c| c.distance(milieu))?;
+    // 2. Ton archipel conquis, en reduit, dans la mer.
+    let noyau = match empreinte {
+        Some(e) => e.tamponner(&mut carte, milieu, r),
+        None => {
+            for c in milieu.disque(2) {
+                carte.poser(c, Terrain::Plaine);
+            }
+            milieu.disque(r)
+        }
+    };
+
+    // 3. Isthmes : dans 4 directions, du bord de ton archipel jusqu'a la cote du continent.
+    let terre_noyau: Vec<Case> = noyau.iter().copied().filter(|c| carte.est_plaine(*c)).collect();
+    let (mx, my) = milieu.centre(1.0);
+    let depart = alea.f32() * std::f32::consts::TAU;
+    let mut isthmes = 0;
+    for k in 0..4 {
+        let a = depart + k as f32 * std::f32::consts::FRAC_PI_2 + (alea.f32() - 0.5) * 0.6;
+        let cote = (1..=(r + 14)).map(|d| Case::depuis_monde(mx + a.cos() * d as f32 * CASE, my + a.sin() * d as f32 * CASE, 1.0)).find(|c| c.distance(milieu) > r && carte.est_plaine(*c));
+        let Some(cote) = cote else { continue };
+        let Some(&bord) = terre_noyau.iter().min_by_key(|c| c.distance(cote)) else { continue };
+        for c in bord.ligne(cote) {
+            carte.poser(c, Terrain::Plaine);
+        }
+        isthmes += 1;
+    }
+    if isthmes < 2 {
+        return None;
+    }
+
+    // 4. Capitales : la tienne au milieu de la mer, les autres sur le continent, bien espacees.
+    let toi = milieu;
     let mut dmin = cfg.distance_min_territoires.max(3);
     let mut centres = loop {
-        if let Some(c) = placer_autour(&carte, toi, n, dmin, dmin + 4, alea) {
+        if let Some(c) = placer_autour(&carte, toi, n, dmin, (dmin + 4).max(r + 4), alea) {
             break c;
         }
         if dmin <= 3 {
@@ -45,11 +85,11 @@ pub fn generer(cfg: &ContinentConfig, n: usize, nb_ia: usize, alea: &mut Alea) -
         centres.swap(k, loin);
     }
 
-    // 2. Territoires = regions autour de chaque capitale.
-    let regions = carte.regions(&centres);
+    // 5. Territoires = regions autour de chaque capitale (ton archipel entier est a toi).
+    let regions = carte.regions_noyau(&centres, &noyau);
     let region = |c: Case| if carte.dans(c) { regions[(c.row * carte.largeur + c.col) as usize] } else { None };
 
-    // 3. Voisins : une plaine d'un territoire touche une plaine de l'autre.
+    // 6. Voisins : une plaine d'un territoire touche une plaine de l'autre.
     let mut paires: Vec<(usize, usize)> = Vec::new();
     for c in carte.toutes_les_cases() {
         if carte.terrain(c) != Terrain::Plaine {
@@ -72,7 +112,7 @@ pub fn generer(cfg: &ContinentConfig, n: usize, nb_ia: usize, alea: &mut Alea) -
     }
     paires.sort();
 
-    // 4. Trajet entre deux capitales voisines : seulement dans les deux territoires,
+    // 7. Trajet entre deux capitales voisines : seulement dans les deux territoires,
     //    sans passer sur une autre capitale.
     let mut liens = Vec::new();
     for (a, b) in paires {
@@ -102,7 +142,8 @@ pub fn generer(cfg: &ContinentConfig, n: usize, nb_ia: usize, alea: &mut Alea) -
     if !vu.iter().all(|x| *x) {
         return None;
     }
-    Some((carte, centres, Liaisons { liens }))
+    let routes = vec![false; carte.cases.len()];
+    Some(Monde { carte, centres, liaisons: Liaisons { liens }, noyau, rayon: r, routes, etoile: None })
 }
 
 /// Place `n` capitales sur les plaines : la 0 sur `toi`, les autres a `dmin` cases au moins
@@ -205,6 +246,20 @@ mod tests {
         j.passer_echelle_suivante().unwrap();
         assert!(j.villes[0].nom.starts_with("Terres") && j.villes[0].nom.contains(&nom));
         assert!(!j.souvenirs.is_empty());
+    }
+
+    #[test]
+    fn ton_archipel_garde_sa_mer_facon_mediterranee() {
+        for seed in [4u64, 13, 27] {
+            let j = continent(seed, 3);
+            let (c, r) = j.zone_capitale.expect("disque de ta capitale");
+            let disque = c.disque(r);
+            let mer = disque.iter().filter(|x| j.carte.terrain(**x) == crate::carte::Terrain::Ocean).count();
+            assert!(mer * 3 > disque.len(), "la mer de ton archipel est gardee ({mer}/{})", disque.len());
+            // toute la terre du disque est a toi, et reliee au continent par des isthmes
+            assert!(disque.iter().filter(|x| j.carte.terrain(**x) != crate::carte::Terrain::Ocean).all(|x| j.region_de(*x) == Some(0)));
+            assert!(j.liaisons.as_ref().unwrap().nb(0) >= 2, "au moins 2 voisins");
+        }
     }
 
     #[test]

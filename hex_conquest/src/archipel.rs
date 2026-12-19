@@ -11,58 +11,8 @@
 use crate::alea::Alea;
 use crate::carte::{Carte, Case, Terrain};
 use crate::config::ArchipelConfig;
-use crate::echelle::{Empreinte, Liaison, Liaisons};
-
-/// Distance monde entre deux cases voisines (taille 1).
-const CASE: f32 = 1.732_050_8;
-
-/// Position monde d'une case (taille 1), pour la geometrie des ponts.
-fn pos(c: Case) -> (f32, f32) {
-    c.centre(1.0)
-}
-
-fn orient(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
-    (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
-}
-
-/// Vrai si les segments [a,b] et [c,d] se croisent (hors extremites communes).
-fn se_croisent(a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)) -> bool {
-    let (o1, o2) = (orient(a, b, c), orient(a, b, d));
-    let (o3, o4) = (orient(c, d, a), orient(c, d, b));
-    o1 * o2 < 0.0 && o3 * o4 < 0.0
-}
-
-fn dist_point_segment(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let l2 = dx * dx + dy * dy;
-    let t = if l2 == 0.0 { 0.0 } else { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / l2).clamp(0.0, 1.0) };
-    let (x, y) = (a.0 + dx * t, a.1 + dy * t);
-    ((p.0 - x).powi(2) + (p.1 - y).powi(2)).sqrt()
-}
-
-/// Angle (en degres) entre deux ponts qui partent du meme point.
-fn angle(o: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
-    let (ux, uy) = (a.0 - o.0, a.1 - o.1);
-    let (vx, vy) = (b.0 - o.0, b.1 - o.1);
-    let c = (ux * vx + uy * vy) / ((ux * ux + uy * uy).sqrt() * (vx * vx + vy * vy).sqrt()).max(1e-6);
-    c.clamp(-1.0, 1.0).acos().to_degrees()
-}
-
-fn connexe(n: usize, aretes: &[(usize, usize)]) -> bool {
-    let mut vu = vec![false; n];
-    let mut pile = vec![0];
-    vu[0] = true;
-    while let Some(i) = pile.pop() {
-        for &(a, b) in aretes {
-            let v = if a == i { b } else if b == i { a } else { continue };
-            if !vu[v] {
-                vu[v] = true;
-                pile.push(v);
-            }
-        }
-    }
-    vu.into_iter().all(|x| x)
-}
+use crate::echelle::{Empreinte, Monde};
+use crate::reseau::{eloigner_ia, poser_routes, relier, CASE};
 
 /// Genere la carte de l'archipel : `nb_iles` iles (la 0 au joueur, les 1..=nb_ia aux IA,
 /// le plus loin possible), reliees par des ponts qui ne se croisent pas.
@@ -70,13 +20,11 @@ fn connexe(n: usize, aretes: &[(usize, usize)]) -> bool {
 ///
 /// Ton ile (la 0) est au milieu, plus grande (`rayon_capitale`) et, avec une `empreinte`,
 /// a la forme de l'ile que tu viens de conquerir.
-pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, empreinte: Option<&Empreinte>, alea: &mut Alea) -> Option<(Carte, Vec<Case>, Liaisons)> {
+pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, empreinte: Option<&Empreinte>, alea: &mut Alea) -> Option<Monde> {
     let (l, h) = (cfg.largeur.max(20), cfg.hauteur.max(16));
     let dmin = cfg.distance_min_iles.max(7);
     let r0 = cfg.rayon_capitale.clamp(2, 8);
     let marge = 4;
-    // rayon max de chaque ile (pour l'ecart entre les ponts et les iles)
-    let rayon_ile = |i: usize| if i == 0 { r0 } else { 3 };
 
     // 1. Centres des iles : la tienne au milieu, les autres assez loin d'elle et entre elles.
     let milieu = Case::new(l / 2, h / 2);
@@ -95,137 +43,40 @@ pub fn generer(cfg: &ArchipelConfig, nb_iles: usize, nb_ia: usize, empreinte: Op
             centres.push(c);
         }
     }
-    // Les IA le plus loin possible de toi et entre elles.
-    for k in 1..=nb_ia {
-        let loin = (k..nb_iles)
-            .max_by_key(|&i| (0..k).map(|j| centres[j].distance(centres[i])).min().unwrap_or(0))
-            .unwrap();
-        centres.swap(k, loin);
-    }
+    eloigner_ia(&mut centres, nb_ia);
+    let rayons: Vec<i32> = (0..nb_iles).map(|i| if i == 0 { r0 } else { 3 }).collect();
 
-    // 2. Ponts : du plus court au plus long, sans croisement, 6 max par ile,
-    //    sans frôler une autre ile, et pas deux ponts colles l'un a l'autre.
-    let p: Vec<(f32, f32)> = centres.iter().map(|c| pos(*c)).collect();
-    let mut paires: Vec<(f32, usize, usize)> = Vec::new();
-    for i in 0..nb_iles {
-        for j in i + 1..nb_iles {
-            let d = ((p[i].0 - p[j].0).powi(2) + (p[i].1 - p[j].1).powi(2)).sqrt();
-            if d <= 3.0 * dmin as f32 * CASE {
-                paires.push((d, i, j));
-            }
-        }
-    }
-    paires.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let ponts_max = cfg.ponts_max.clamp(1, 6);
-    let mut aretes: Vec<(usize, usize)> = Vec::new();
-    let degre = |aretes: &[(usize, usize)], i: usize| aretes.iter().filter(|(a, b)| *a == i || *b == i).count();
-    for &(_, i, j) in &paires {
-        if degre(&aretes, i) >= ponts_max || degre(&aretes, j) >= ponts_max {
-            continue;
-        }
-        if aretes.iter().any(|&(a, b)| a != i && a != j && b != i && b != j && se_croisent(p[i], p[j], p[a], p[b])) {
-            continue;
-        }
-        if (0..nb_iles).any(|k| k != i && k != j && dist_point_segment(p[k], p[i], p[j]) < (rayon_ile(k) as f32 + 1.5) * CASE) {
-            continue;
-        }
-        let trop_serre = aretes.iter().any(|&(a, b)| {
-            let partage = |x: usize| (x == a || x == b).then(|| if x == a { b } else { a });
-            [(i, j), (j, i)].iter().any(|&(o, autre)| partage(o).is_some_and(|v| angle(p[o], p[autre], p[v]) < 28.0))
-        });
-        if trop_serre {
-            continue;
-        }
-        aretes.push((i, j));
-    }
-    if !connexe(nb_iles, &aretes) {
-        return None;
-    }
-    // On retire quelques ponts au hasard (en gardant tout relie et 2 ponts min par ile) :
-    // ca cree des passages obliges et des iles "coffre-fort".
-    let a_retirer = (aretes.len() as f32 * cfg.ponts_retires_pct.clamp(0.0, 80.0) / 100.0) as usize;
-    let mut ordre: Vec<usize> = (0..aretes.len()).collect();
-    alea.melanger(&mut ordre);
-    let mut retires = vec![false; aretes.len()];
-    let mut n_retires = 0;
-    for k in ordre {
-        if n_retires >= a_retirer {
-            break;
-        }
-        retires[k] = true;
-        let reste: Vec<(usize, usize)> = (0..aretes.len()).filter(|&x| !retires[x]).map(|x| aretes[x]).collect();
-        let (a, b) = aretes[k];
-        if connexe(nb_iles, &reste) && degre(&reste, a) >= 2 && degre(&reste, b) >= 2 {
-            n_retires += 1;
-        } else {
-            retires[k] = false;
-        }
-    }
-    let aretes: Vec<(usize, usize)> = (0..aretes.len()).filter(|&x| !retires[x]).map(|x| aretes[x]).collect();
+    // 2. Ponts : sans croisement, 6 max par ile, sans frôler une autre ile.
+    let aretes = relier(&centres, &rayons, &[], 3.0 * dmin as f32 * CASE, cfg.ponts_max, cfg.ponts_retires_pct, alea)?;
 
     // 3. Terre de chaque ile : la case centrale + un anneau, puis des bords irreguliers.
     //    Ton ile : l'ile conquise en reduit (memes cotes, memes montagnes).
-    let mut cases = vec![Terrain::Ocean; (l * h) as usize];
-    let mut ile_de_case = vec![None; (l * h) as usize];
-    if let Some(e) = empreinte {
-        let c = centres[0];
-        let s = e.echelle_pour(r0 as f32);
-        let (cx, cy) = c.centre(1.0);
-        for row in (c.row - r0)..=(c.row + r0) {
-            for col in (c.col - r0 - 1)..=(c.col + r0 + 1) {
-                let x = Case::new(col, row);
-                if x.distance(c) > r0 || col < 1 || row < 1 || col >= l - 1 || row >= h - 1 {
-                    continue;
-                }
-                let (px, py) = x.centre(1.0);
-                let t = if x.distance(c) <= 1 { Terrain::Plaine } else { e.terrain_a(px - cx, py - cy, s) };
-                if t != Terrain::Ocean {
-                    let k = (row * l + col) as usize;
-                    cases[k] = t;
-                    ile_de_case[k] = Some(0);
-                }
-            }
-        }
-    }
+    let mut carte = Carte { largeur: l, hauteur: h, cases: vec![Terrain::Ocean; (l * h) as usize] };
+    let noyau = match empreinte {
+        Some(e) => e.tamponner(&mut carte, centres[0], r0),
+        None => Vec::new(),
+    };
     for (i, &c) in centres.iter().enumerate() {
         if i == 0 && empreinte.is_some() {
             continue;
         }
         let rayon = if i == 0 { 3 } else { 2 + (alea.f32() < 0.5) as i32 };
-        for row in (c.row - rayon)..=(c.row + rayon) {
-            for col in (c.col - rayon - 1)..=(c.col + rayon + 1) {
-                let x = Case::new(col, row);
-                let d = x.distance(c);
-                if d > rayon || col < 1 || row < 1 || col >= l - 1 || row >= h - 1 {
-                    continue;
-                }
-                if d <= 1 || alea.f32() < if d == rayon { 0.6 } else { 0.9 } {
-                    let k = (row * l + col) as usize;
-                    cases[k] = Terrain::Plaine;
-                    ile_de_case[k] = Some(i);
-                }
+        for x in c.disque(rayon) {
+            let d = x.distance(c);
+            if d <= 1 || alea.f32() < if d == rayon { 0.6 } else { 0.9 } {
+                carte.poser(x, Terrain::Plaine);
             }
         }
     }
 
-    let ponts: Vec<Liaison> = aretes.into_iter().map(|(a, b)| Liaison { a, b, cases: centres[a].ligne(centres[b]) }).collect();
-    // Les ponts sont des hexagones de terre (verts) poses sur l'ocean, hors des iles.
-    for p in &ponts {
-        for c in &p.cases {
-            let k = (c.row * l + c.col) as usize;
-            // pont sur l'ocean, ou passage a travers une montagne de l'ile
-            if ile_de_case[k].is_none() || cases[k] == Terrain::Montagne {
-                cases[k] = Terrain::Plaine;
-            }
-        }
-    }
-    let carte = Carte { largeur: l, hauteur: h, cases };
-    Some((carte, centres, Liaisons { liens: ponts }))
+    // Les ponts sont des hexagones de terre (verts) poses sur l'ocean.
+    let (liaisons, routes) = poser_routes(&mut carte, &centres, &aretes);
+    Some(Monde { carte, centres, liaisons, noyau, rayon: r0, routes, etoile: None })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::reseau::connexe;
     use crate::config::Config;
     use crate::echelle::Echelle;
     use crate::jeu::{Jeu, Proprio};

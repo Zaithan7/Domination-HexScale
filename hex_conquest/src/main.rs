@@ -9,9 +9,11 @@ mod config;
 mod continent;
 mod couleurs;
 mod echelle;
+mod espace;
 mod ia;
 mod jeu;
 mod reglages;
+mod reseau;
 
 use carte::{Case, Terrain};
 use config::Config;
@@ -412,10 +414,12 @@ impl Etat {
     // ------------------------------------------------------------------- dessin
     fn dessiner(&mut self) {
         self.animer();
-        clear_background(C_OCEAN_BORD);
+        let e = self.jeu.echelle;
+        clear_background(theme(e).vide_bord);
         let t = self.taille();
         let z = self.cam.zoom;
         let r = t * z;
+        let largeur = self.jeu.carte.largeur;
 
         // cases
         for c in self.jeu.carte.toutes_les_cases() {
@@ -424,27 +428,62 @@ impl Etat {
             if p.x < -r * 2.0 || p.y < -r * 2.0 || p.x > screen_width() + r * 2.0 || p.y > screen_height() + r * 2.0 {
                 continue;
             }
-            let (fond, bord) = match self.jeu.carte.terrain(c) {
-                Terrain::Plaine => (C_PLAINE, C_PLAINE_BORD),
-                Terrain::Ocean => (C_OCEAN, C_OCEAN_BORD),
-                Terrain::Montagne => (C_MONTAGNE, C_MONTAGNE_BORD),
+            // ta capitale garde les couleurs de l'echelle d'avant (ton continent devient ta planete...)
+            let dans_capitale = self.jeu.zone_capitale.is_some_and(|(z0, zr)| c.distance(z0) <= zr);
+            let th = if dans_capitale { theme(e.precedente().unwrap_or(e)) } else { theme(e) };
+            let terrain = self.jeu.carte.terrain(c);
+            // route spatiale : un fin chemin sur le vide
+            let route = e.spatiale() && !dans_capitale && self.jeu.routes.get((c.row * largeur + c.col) as usize).copied().unwrap_or(false);
+            let (fond, bord) = match terrain {
+                _ if route => (th.vide, th.vide_bord),
+                Terrain::Plaine => (th.terre, th.terre_bord),
+                Terrain::Ocean => (th.vide, th.vide_bord),
+                Terrain::Montagne => (th.obstacle, th.obstacle_bord),
             };
             draw_poly(p.x, p.y, 6, r, 30.0, fond);
             draw_poly_lines(p.x, p.y, 6, r, 30.0, (1.2 * z).max(0.6), bord);
+            let rc = if route { r * 0.5 } else { r };
+            if route {
+                draw_poly(p.x, p.y, 6, rc, 30.0, th.terre);
+            }
+            if terrain == Terrain::Ocean && th.etoiles {
+                // quelques etoiles fixes dans le vide
+                let hsh = (c.col as u32).wrapping_mul(73_856_093) ^ (c.row as u32).wrapping_mul(19_349_663);
+                if hsh % 7 == 0 {
+                    let (ox, oy) = (((hsh >> 8) % 100) as f32 / 100.0 - 0.5, ((hsh >> 16) % 100) as f32 / 100.0 - 0.5);
+                    draw_circle(p.x + ox * r, p.y + oy * r, (r * 0.06).max(0.7), Color::new(1.0, 1.0, 1.0, 0.25 + (hsh % 5) as f32 * 0.1));
+                }
+            }
             // calque de nation : la couleur du proprietaire de la region, a 50 %
             if let Some(i) = self.jeu.region_de(c) {
                 let proprio = self.jeu.villes[i].proprio;
                 if proprio != Proprio::Neutre {
                     let col = couleur(&self.jeu, proprio);
-                    draw_poly(p.x, p.y, 6, r, 30.0, Color::new(col.r, col.g, col.b, self.ui.opacite_nation));
+                    draw_poly(p.x, p.y, 6, rc, 30.0, Color::new(col.r, col.g, col.b, self.ui.opacite_nation));
                 }
             }
-            if self.jeu.carte.terrain(c) == Terrain::Montagne {
+            if terrain == Terrain::Montagne && th.sommets {
                 // petit sommet enneige
                 let h = r * 0.55;
                 draw_triangle(vec2(p.x, p.y - h), vec2(p.x - h * 0.9, p.y + h * 0.6), vec2(p.x + h * 0.9, p.y + h * 0.6), Color::new(0.38, 0.38, 0.4, 1.0));
                 draw_triangle(vec2(p.x, p.y - h), vec2(p.x - h * 0.35, p.y - h * 0.4), vec2(p.x + h * 0.35, p.y - h * 0.4), Color::new(0.95, 0.95, 0.97, 1.0));
             }
+        }
+
+        // systeme solaire : les orbites des planetes autour du soleil
+        if let Some(soleil) = self.jeu.etoile {
+            let (sx, sy) = soleil.centre(t);
+            let ps = self.cam.vers_ecran(sx, sy);
+            let mut orbites: Vec<i32> = Vec::new();
+            for v in &self.jeu.villes {
+                let (vx, vy) = v.case.centre(t);
+                let d = ((vx - sx).powi(2) + (vy - sy).powi(2)).sqrt() * z;
+                if !orbites.iter().any(|o| (*o as f32 - d).abs() < r * 0.8) {
+                    orbites.push(d as i32);
+                    draw_circle_lines(ps.x, ps.y, d, (1.0 * z).max(0.6), Color::new(1.0, 0.9, 0.6, 0.16));
+                }
+            }
+            draw_circle(ps.x, ps.y, r * 4.2, Color::new(1.0, 0.75, 0.2, 0.12));
         }
 
         self.dessiner_frontieres();
@@ -676,9 +715,13 @@ impl Etat {
             let m = self.jeu.mult;
             ligne(&format!("Prod/s : {} soldats, {} or", fmt_n(s.prod_unite * m), fmt_n(s.prod_gold * m)), &mut y, 18.0, LIGHTGRAY);
             if let Some(a) = &self.jeu.liaisons {
-                let txt = match self.jeu.echelle {
-                    Echelle::Archipel => format!("Ponts : {} / 6", a.nb(i)),
-                    _ => format!("Territoires voisins : {}", a.nb(i)),
+                let e = self.jeu.echelle;
+                let txt = if e == Echelle::Archipel {
+                    format!("Ponts : {} / 6", a.nb(i))
+                } else if e.spatiale() {
+                    format!("Routes : {} / 6", a.nb(i))
+                } else {
+                    format!("Territoires voisins : {}", a.nb(i))
                 };
                 ligne(&txt, &mut y, 18.0, LIGHTGRAY);
             }
@@ -832,7 +875,7 @@ impl Etat {
             texte_centre(e.victoire(), cx, cy - 15.0, 40.0, C_ACCENT);
             match e.suivante() {
                 Some(s) => texte_centre(&format!("ENTREE : dezoomer vers {}", s.nom()), cx, cy + 18.0, 24.0, YELLOW),
-                None => texte_centre("Prochaine echelle : la planete (bientot)", cx, cy + 18.0, 20.0, YELLOW),
+                None => texte_centre("Tu as conquis l'univers. Fin de la demo !", cx, cy + 18.0, 22.0, YELLOW),
             }
             texte_centre(&format!("Temps : {}  -  N : rejouer   M : menu", format_temps(self.jeu.temps_total)), cx, cy + 45.0, 20.0, WHITE);
         } else if self.jeu.perdu() {
@@ -889,12 +932,64 @@ fn bouton_taille(x: f32, y: f32, w: f32, h: f32, txt: &str, actif: bool, taille:
 /// Nombres lisibles : 950, 12.5k, 3.2M.
 fn fmt_n(x: f64) -> String {
     let x = x.floor();
-    if x.abs() >= 1e6 {
-        format!("{:.1}M", x / 1e6)
+    const UNITES: [(f64, &str); 6] = [(1e21, "Z"), (1e18, "E"), (1e15, "P"), (1e12, "T"), (1e9, "G"), (1e6, "M")];
+    if x.abs() >= 1e24 {
+        return format!("{x:.1e}");
+    }
+    if let Some((u, nom)) = UNITES.iter().find(|(u, _)| x.abs() >= *u) {
+        format!("{:.1}{nom}", x / u)
     } else if x.abs() >= 1e4 {
         format!("{:.1}k", x / 1e3)
     } else {
         format!("{}", x as i64)
+    }
+}
+
+/// Couleurs du terrain d'une echelle.
+struct Theme {
+    vide: Color,
+    vide_bord: Color,
+    terre: Color,
+    terre_bord: Color,
+    obstacle: Color,
+    obstacle_bord: Color,
+    /// petits sommets enneiges sur les montagnes
+    sommets: bool,
+    /// etoiles dans le vide
+    etoiles: bool,
+}
+
+fn theme(e: Echelle) -> Theme {
+    let c = |r: f32, g: f32, b: f32| Color::new(r, g, b, 1.0);
+    let espace = |terre: Color, terre_bord: Color, obstacle: Color, obstacle_bord: Color, fond: f32| Theme {
+        vide: c(0.02 + fond, 0.03 + fond, 0.08 + fond),
+        vide_bord: c(0.035 + fond, 0.045 + fond, 0.10 + fond),
+        terre,
+        terre_bord,
+        obstacle,
+        obstacle_bord,
+        sommets: false,
+        etoiles: true,
+    };
+    match e {
+        Echelle::Ile | Echelle::Archipel | Echelle::Continent => Theme {
+            vide: C_OCEAN,
+            vide_bord: C_OCEAN_BORD,
+            terre: C_PLAINE,
+            terre_bord: C_PLAINE_BORD,
+            obstacle: C_MONTAGNE,
+            obstacle_bord: C_MONTAGNE_BORD,
+            sommets: true,
+            etoiles: false,
+        },
+        // planetes rocheuses, soleil
+        Echelle::Systeme => espace(c(0.58, 0.55, 0.66), c(0.47, 0.44, 0.55), c(1.0, 0.80, 0.28), c(1.0, 0.62, 0.15), 0.01),
+        // etoiles bleutees, nebuleuses violettes
+        Echelle::Secteur => espace(c(0.62, 0.70, 0.92), c(0.50, 0.58, 0.80), c(0.46, 0.22, 0.56), c(0.56, 0.30, 0.66), 0.0),
+        // poussiere d'etoiles, noyau galactique
+        Echelle::Galaxie => espace(c(0.80, 0.70, 0.94), c(0.66, 0.57, 0.80), c(1.0, 0.93, 0.72), c(1.0, 0.82, 0.52), 0.0),
+        // galaxies lointaines
+        Echelle::Univers => espace(c(0.58, 0.78, 0.98), c(0.46, 0.64, 0.84), c(0.30, 0.20, 0.42), c(0.38, 0.26, 0.50), -0.01),
     }
 }
 
@@ -1215,7 +1310,9 @@ async fn main() {
                 app.reglages.appliquer(&mut cfg);
                 let mut etat = Etat::nouveau(cfg, infos, 3, app.reglages.couleur_nation);
                 etat.prendre_tout();
-                if std::env::var("HEXC_VERS").as_deref() == Ok("continent") {
+                // HEXC_VERS = nombre de dezooms deja faits avant celui qu'on filme (0 = ile -> archipel)
+                let deja: usize = std::env::var("HEXC_VERS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                for _ in 0..deja {
                     etat.dezoomer();
                     etat.anim = None;
                     etat.prendre_tout();
@@ -1223,13 +1320,12 @@ async fn main() {
                 app.partie = Some(etat);
                 app.ecran = Ecran::Jeu;
             }
-            "archipel" | "continent" => {
+            "archipel" | "continent" | "systeme" | "secteur" | "galaxie" | "univers" => {
                 let (mut cfg, infos) = Config::charger();
                 app.reglages.appliquer(&mut cfg);
                 let mut etat = Etat::nouveau(cfg, infos, 10, app.reglages.couleur_nation);
-                etat.prendre_tout();
-                etat.dezoomer();
-                if ecran == "continent" {
+                let n = ["archipel", "continent", "systeme", "secteur", "galaxie", "univers"].iter().position(|e| *e == ecran).unwrap_or(0) + 1;
+                for _ in 0..n {
                     etat.prendre_tout();
                     etat.dezoomer();
                 }
@@ -1264,7 +1360,7 @@ async fn main() {
             let fin = match std::env::var("HEXC_FRAME").ok().and_then(|f| f.parse().ok()) {
                 Some(f) => f,
                 None => match ecran.as_str() {
-                    "jeu" | "archipel" | "continent" | "transition" => 700,
+                    "jeu" | "archipel" | "continent" | "systeme" | "secteur" | "galaxie" | "univers" | "transition" => 700,
                     _ => 5,
                 },
             };

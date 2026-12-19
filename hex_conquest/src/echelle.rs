@@ -26,6 +26,8 @@ const CASE: f32 = 1.732_050_8;
 pub struct Empreinte {
     pub carte: Carte,
     pub lieux: Vec<Case>,
+    /// Liaisons de l'ancienne carte (ponts, routes) : redessinees en reduit pour que tout reste relie.
+    pub liens: Vec<(usize, usize)>,
     /// Centre de la terre (monde, taille 1).
     pub centre: (f32, f32),
     /// Plus grande dimension de la terre (monde, taille 1).
@@ -33,7 +35,7 @@ pub struct Empreinte {
 }
 
 impl Empreinte {
-    pub fn depuis(carte: &Carte, lieux: &[Case]) -> Empreinte {
+    pub fn depuis(carte: &Carte, lieux: &[Case], liens: &[(usize, usize)]) -> Empreinte {
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
         for c in carte.toutes_les_cases().filter(|c| carte.terrain(*c) != Terrain::Ocean) {
             let (x, y) = c.centre(1.0);
@@ -45,6 +47,7 @@ impl Empreinte {
         Empreinte {
             carte: carte.clone(),
             lieux: lieux.to_vec(),
+            liens: liens.to_vec(),
             centre: ((x0 + x1) / 2.0, (y0 + y1) / 2.0),
             etendue: (x1 - x0).max(y1 - y0) + CASE,
         }
@@ -62,6 +65,45 @@ impl Empreinte {
         self.carte.terrain(Case::depuis_monde(x, y, 1.0))
     }
 
+    /// Pose l'ancienne carte en reduit dans le disque de `rayon` cases autour de `centre`
+    /// (sa terre ET son eau / son vide), avec ses liaisons et ses lieux en plaine pour que tout
+    /// reste relie a la capitale. Renvoie le noyau : les cases du disque.
+    pub fn tamponner(&self, carte: &mut Carte, centre: Case, rayon: i32) -> Vec<Case> {
+        let s = self.echelle_pour(rayon as f32);
+        let c0 = centre.centre(1.0);
+        let disque = centre.disque(rayon);
+        for &x in &disque {
+            let (px, py) = x.centre(1.0);
+            carte.poser(x, self.terrain_a(px - c0.0, py - c0.1, s));
+        }
+        let proj = |v: Case| {
+            let (x, y) = self.vers_nouveau(v.centre(1.0), c0, s);
+            Case::depuis_monde(x, y, 1.0)
+        };
+        let mut plaine = |c: Case| {
+            if c.distance(centre) <= rayon {
+                carte.poser(c, Terrain::Plaine);
+            }
+        };
+        for &(a, b) in &self.liens {
+            for c in proj(self.lieux[a]).ligne(proj(self.lieux[b])) {
+                plaine(c);
+            }
+        }
+        for &v in &self.lieux {
+            plaine(proj(v));
+        }
+        if let Some(&cap) = self.lieux.first() {
+            for c in centre.ligne(proj(cap)) {
+                plaine(c);
+            }
+        }
+        for c in centre.disque(1) {
+            plaine(c);
+        }
+        disque
+    }
+
     /// Ou tombe un point de l'ancienne carte (monde, taille 1) dans la nouvelle.
     pub fn vers_nouveau(&self, p: (f32, f32), centre_nouveau: (f32, f32), s: f32) -> (f32, f32) {
         (centre_nouveau.0 + (p.0 - self.centre.0) * s, centre_nouveau.1 + (p.1 - self.centre.1) * s)
@@ -77,11 +119,31 @@ pub struct Transition {
     pub echelle: f32,
 }
 
+/// Une carte generee pour une echelle.
+pub struct Monde {
+    pub carte: Carte,
+    /// Capitales des lieux : la 0 a toi, 1..=nb_ia aux IA.
+    pub centres: Vec<Case>,
+    pub liaisons: Liaisons,
+    /// Le disque de ta capitale ou l'ancienne carte est posee en reduit.
+    pub noyau: Vec<Case>,
+    /// Son rayon (en cases).
+    pub rayon: i32,
+    /// Cases de route posees sur le vide (espace) : dessinees en fines routes.
+    pub routes: Vec<bool>,
+    /// Centre du systeme solaire (pour dessiner les orbites).
+    pub etoile: Option<Case>,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Echelle {
     Ile,
     Archipel,
     Continent,
+    Systeme,
+    Secteur,
+    Galaxie,
+    Univers,
 }
 
 impl Echelle {
@@ -90,46 +152,71 @@ impl Echelle {
             Echelle::Ile => 1,
             Echelle::Archipel => 2,
             Echelle::Continent => 3,
+            Echelle::Systeme => 4,
+            Echelle::Secteur => 5,
+            Echelle::Galaxie => 6,
+            Echelle::Univers => 7,
         }
     }
 
-    /// "l'ile", "l'archipel", "le continent"
+    /// Echelle dans l'espace (vide etoile, routes spatiales).
+    pub fn spatiale(self) -> bool {
+        self.numero() >= 4
+    }
+
+    /// "l'ile", "l'archipel", "le continent"...
     pub fn nom(self) -> &'static str {
         match self {
             Echelle::Ile => "l'ile",
             Echelle::Archipel => "l'archipel",
             Echelle::Continent => "le continent",
+            Echelle::Systeme => "le systeme solaire",
+            Echelle::Secteur => "le secteur",
+            Echelle::Galaxie => "la galaxie",
+            Echelle::Univers => "l'univers",
         }
     }
 
-    /// Pour la barre du haut : "ILE", "ARCHIPEL", "CONTINENT".
+    /// Pour la barre du haut : "ILE", "ARCHIPEL"...
     pub fn titre(self) -> &'static str {
         match self {
             Echelle::Ile => "ILE",
             Echelle::Archipel => "ARCHIPEL",
             Echelle::Continent => "CONTINENT",
+            Echelle::Systeme => "SYSTEME SOLAIRE",
+            Echelle::Secteur => "SECTEUR",
+            Echelle::Galaxie => "GALAXIE",
+            Echelle::Univers => "UNIVERS",
         }
     }
 
-    /// Les lieux qu'on conquiert : "Villes", "Iles", "Territoires".
+    /// Les lieux qu'on conquiert : "Villes", "Iles"...
     pub fn lieux(self) -> &'static str {
         match self {
             Echelle::Ile => "Villes",
             Echelle::Archipel => "Iles",
             Echelle::Continent => "Territoires",
+            Echelle::Systeme => "Planetes",
+            Echelle::Secteur => "Systemes",
+            Echelle::Galaxie => "Secteurs",
+            Echelle::Univers => "Galaxies",
         }
     }
 
-    /// "une de tes villes", "une de tes iles", "un de tes territoires".
+    /// "une de tes villes", "une de tes iles"...
     pub fn un_des_tiens(self) -> &'static str {
         match self {
             Echelle::Ile => "une de tes villes",
             Echelle::Archipel => "une de tes iles",
             Echelle::Continent => "un de tes territoires",
+            Echelle::Systeme => "une de tes planetes",
+            Echelle::Secteur => "un de tes systemes",
+            Echelle::Galaxie => "un de tes secteurs",
+            Echelle::Univers => "une de tes galaxies",
         }
     }
 
-    /// Prefixe des noms de lieux : "Aldria", "Ile Aldria", "Terres d'Aldria".
+    /// Prefixe des noms de lieux : "Aldria", "Ile Aldria", "Terres d'Aldria", "Planete Aldria"...
     fn nommer(self, nom: &str) -> String {
         match self {
             Echelle::Ile => nom.to_string(),
@@ -138,6 +225,10 @@ impl Echelle {
                 let voyelle = nom.chars().next().is_some_and(|c| "AEIOUYaeiouy".contains(c));
                 if voyelle { format!("Terres d'{nom}") } else { format!("Terres de {nom}") }
             }
+            Echelle::Systeme => format!("Planete {nom}"),
+            Echelle::Secteur => format!("Systeme {nom}"),
+            Echelle::Galaxie => format!("Secteur {nom}"),
+            Echelle::Univers => format!("Galaxie {nom}"),
         }
     }
 
@@ -146,15 +237,38 @@ impl Echelle {
             Echelle::Ile => "L'ILE EST A TOI !",
             Echelle::Archipel => "L'ARCHIPEL EST A TOI !",
             Echelle::Continent => "LE CONTINENT EST A TOI !",
+            Echelle::Systeme => "LE SYSTEME SOLAIRE EST A TOI !",
+            Echelle::Secteur => "LE SECTEUR EST A TOI !",
+            Echelle::Galaxie => "LA GALAXIE EST A TOI !",
+            Echelle::Univers => "L'UNIVERS EST A TOI !",
         }
     }
 
-    /// L'echelle suivante (None = derniere echelle de la demo).
+    /// Message quand une armee n'a pas de chemin.
+    pub fn sans_chemin(self) -> &'static str {
+        match self {
+            Echelle::Ile => "Aucun chemin libre (ocean, montagnes ou villes)",
+            Echelle::Archipel => "Pas de pont : il faut un pont depuis une de tes iles",
+            Echelle::Continent => "Pas de frontiere commune : il faut passer par tes territoires",
+            _ => "Pas de route : il faut une route depuis un de tes lieux",
+        }
+    }
+
+    /// L'echelle d'avant (None pour l'ile).
+    pub fn precedente(self) -> Option<Echelle> {
+        [Echelle::Ile, Echelle::Archipel, Echelle::Continent, Echelle::Systeme, Echelle::Secteur, Echelle::Galaxie].into_iter().find(|e| e.suivante() == Some(self))
+    }
+
+    /// L'echelle suivante (None = l'univers, la derniere).
     pub fn suivante(self) -> Option<Echelle> {
         match self {
             Echelle::Ile => Some(Echelle::Archipel),
             Echelle::Archipel => Some(Echelle::Continent),
-            Echelle::Continent => None,
+            Echelle::Continent => Some(Echelle::Systeme),
+            Echelle::Systeme => Some(Echelle::Secteur),
+            Echelle::Secteur => Some(Echelle::Galaxie),
+            Echelle::Galaxie => Some(Echelle::Univers),
+            Echelle::Univers => None,
         }
     }
 }
@@ -261,7 +375,7 @@ impl Jeu {
     /// capitale, et tout le reste est multiplie par le meme facteur (meme ratio qu'au debut).
     pub fn passer_echelle_suivante(&mut self) -> Result<Echelle, String> {
         let Some(suivante) = self.echelle.suivante() else {
-            return Err(format!("{} est la derniere echelle de la demo", self.echelle.nom()));
+            return Err(format!("{} est la derniere echelle", self.echelle.nom()));
         };
         if !self.gagne() {
             return Err(format!("Conquiers d'abord tout {}", self.echelle.nom()));
@@ -283,40 +397,45 @@ impl Jeu {
         let nb_ia = self.nb_ia;
         let nb = match suivante {
             Echelle::Archipel => self.cfg.archipel.iles_total,
-            _ => self.cfg.continent.territoires_total,
+            Echelle::Continent => self.cfg.continent.territoires_total,
+            _ => self.cfg.espace.lieux_total,
         }
         .max(nb_ia + 2);
-        // la carte conquise : ta capitale en reprendra la forme (archipel), l'animation la reduira dedans
-        let empreinte = Empreinte::depuis(&self.carte, &self.villes.iter().map(|v| v.case).collect::<Vec<_>>());
+        // la carte conquise : ta capitale en reprend la forme, l'animation la reduit dedans
+        let liens: Vec<(usize, usize)> = self.liaisons.as_ref().map(|l| l.liens.iter().map(|p| (p.a, p.b)).collect()).unwrap_or_default();
+        let empreinte = Empreinte::depuis(&self.carte, &self.villes.iter().map(|v| v.case).collect::<Vec<_>>(), &liens);
         let mut tirage = None;
         for _ in 0..200 {
             tirage = match suivante {
+                Echelle::Ile => None,
                 Echelle::Archipel => crate::archipel::generer(&self.cfg.archipel, nb, nb_ia, Some(&empreinte), &mut alea),
-                _ => crate::continent::generer(&self.cfg.continent, nb, nb_ia, &mut alea),
+                Echelle::Continent => crate::continent::generer(&self.cfg.continent, nb, nb_ia, Some(&empreinte), &mut alea),
+                _ => crate::espace::generer(suivante, &self.cfg.espace, nb, nb_ia, Some(&empreinte), &mut alea),
             };
             if tirage.is_some() {
                 break;
             }
         }
-        let (carte, centres, liaisons) = tirage.ok_or(format!("Impossible de generer {} (carte trop petite ?)", suivante.nom()))?;
+        let monde = tirage.ok_or(format!("Impossible de generer {} (carte trop petite ?)", suivante.nom()))?;
+        let Monde { carte, centres, liaisons, noyau, rayon, routes, etoile } = monde;
 
         // ta nation garde le nom de sa toute premiere capitale
         let mut noms: Vec<&str> = NOMS.iter().copied().filter(|n| *n != self.nom_capitale).collect();
         alea.melanger(&mut noms);
         noms.insert(0, &self.nom_capitale);
 
-        // Ou tombe l'ancienne carte : ton ile a la forme conquise (archipel),
-        // ou le coeur de ton territoire (continent).
-        let regions = carte.regions(&centres);
+        // Ou tombe l'ancienne carte : le disque de ta capitale (le noyau).
+        let mut regions = carte.regions_noyau(&centres, &noyau);
         let idx = |c: Case| (c.row * carte.largeur + c.col) as usize;
-        let rayon = match suivante {
-            Echelle::Archipel => self.cfg.archipel.rayon_capitale.max(2) as f32,
-            _ => {
-                let r = carte.toutes_les_cases().filter(|c| regions[idx(*c)] == Some(0)).map(|c| c.distance(centres[0])).max().unwrap_or(3);
-                (r as f32 * 0.8).max(2.0)
+        // dans l'espace, soleil / nebuleuses / noyau galactique n'appartiennent a personne
+        if suivante.spatiale() {
+            for c in carte.toutes_les_cases() {
+                if carte.terrain(c) == Terrain::Montagne && c.distance(centres[0]) > rayon {
+                    regions[idx(c)] = None;
+                }
             }
-        };
-        let s = empreinte.echelle_pour(rayon);
+        }
+        let s = empreinte.echelle_pour(rayon as f32);
         let centre_nouveau = centres[0].centre(1.0);
         // souvenirs : tes anciens lieux, en points sur ta capitale
         let mut souvenirs: Vec<Case> = Vec::new();
@@ -327,6 +446,7 @@ impl Jeu {
                 souvenirs.push(c);
             }
         }
+        let centres_0 = centres[0];
         let niv_neutre = self.cfg.jeu.niveau_neutre.max(1);
         let villes: Vec<Ville> = centres
             .into_iter()
@@ -347,6 +467,9 @@ impl Jeu {
         self.regions = regions;
         self.souvenirs = souvenirs;
         self.transition = Some(Transition { empreinte, centre_nouveau, echelle: s });
+        self.zone_capitale = Some((centres_0, rayon));
+        self.routes = routes;
+        self.etoile = etoile;
         self.carte = carte;
         self.villes = villes;
         self.liaisons = Some(liaisons);
