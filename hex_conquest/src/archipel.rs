@@ -388,7 +388,7 @@ mod tests {
     #[test]
     fn archipel_genere_ponts_valides() {
         for seed in 1..40 {
-            let nb_ia = 1 + (seed % 4) as usize;
+            let nb_ia = crate::jeu::CHOIX_IA[(seed % 4) as usize];
             let mut j = ile_gagnee(seed, nb_ia);
             j.passer_archipel().unwrap();
             let a = j.archipel.as_ref().unwrap();
@@ -460,14 +460,14 @@ mod tests {
 
     #[test]
     fn ia_joue_sur_l_archipel() {
-        let mut j = ile_gagnee(11, 4);
+        let mut j = ile_gagnee(11, 5);
         j.passer_archipel().unwrap();
         let min = j.attaque_min_ia;
         for _ in 0..(64 * 600) {
             j.tick();
             assert!(j.armees.iter().all(|a| a.proprio == Proprio::Joueur || a.soldats >= min));
         }
-        let prises = (0..4).map(|id| j.nb_villes(Proprio::Ia(id))).sum::<usize>();
-        assert!(prises > 4, "les IA doivent conquerir des iles ({prises})");
+        let prises = (0..5).map(|id| j.nb_villes(Proprio::Ia(id))).sum::<usize>();
+        assert!(prises > 5, "les IA doivent conquerir des iles ({prises})");
     }
 }

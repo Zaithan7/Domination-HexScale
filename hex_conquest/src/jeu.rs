@@ -9,12 +9,15 @@ use crate::config::Config;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Proprio {
     Joueur,
-    Ia(usize), // numero de l'IA : 0 bleue, 1 rouge, 2 violette, 3 rose
+    Ia(usize), // numero de l'IA (0 a 9) : 0 bleue, 1 rouge, 2 violette, 3 rose...
     Neutre,
 }
 
-pub const MAX_IA: usize = 4;
-pub const NOMS_IA: [&str; MAX_IA] = ["bleue", "rouge", "violette", "rose"];
+pub const MAX_IA: usize = 10;
+/// Nombres d'IA proposes dans le menu "Jouer".
+pub const CHOIX_IA: [usize; 4] = [1, 3, 5, 10];
+pub const NOMS_IA: [&str; MAX_IA] =
+    ["bleue", "rouge", "violette", "rose", "cyan", "jaune", "blanche", "marron", "lime", "bordeaux"];
 
 impl Proprio {
     #[allow(dead_code)]
@@ -709,7 +712,7 @@ mod tests {
         for seed in 1..60 {
             let (mut cfg, _) = Config::charger();
             cfg.carte.seed = seed;
-            let j = Jeu::nouveau(cfg, (seed % 5) as usize);
+            let j = Jeu::nouveau(cfg, CHOIX_IA[(seed % 4) as usize]);
             assert_eq!(j.villes.len(), 25);
             assert!(toutes_reliees(&j.carte, &j.villes.iter().map(|v| v.case).collect::<Vec<_>>()));
         }
@@ -864,19 +867,19 @@ mod tests {
     }
 
     #[test]
-    fn quatre_ia_en_ffa() {
+    fn dix_ia_en_ffa() {
         let (mut cfg, _) = Config::charger();
         cfg.carte.seed = 7;
-        let mut j = Jeu::nouveau(cfg, 4);
+        let mut j = Jeu::nouveau(cfg, 10);
         assert_eq!(j.villes.len(), 25);
-        for id in 0..4 {
+        for id in 0..10 {
             assert_eq!(j.nb_villes(Proprio::Ia(id)), 1);
             assert_eq!(j.villes[id + 1].proprio, Proprio::Ia(id));
         }
         let mut ia_contre_ia = false;
         for _ in 0..(64 * 900) {
             j.tick();
-            for id in 0..4 {
+            for id in 0..10 {
                 let n = j.armees.iter().filter(|a| a.proprio == Proprio::Ia(id)).count();
                 assert!(n <= 3, "max 3 attaques par IA");
             }

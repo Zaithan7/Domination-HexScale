@@ -11,7 +11,7 @@ pub const VITESSES_IA: [(&str, f64); 3] = [("Lente", 3.0), ("Normale", 1.5), ("R
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Reglages {
-    pub nb_ia: usize,           // dernier choix dans "Jouer" (1 a 4)
+    pub nb_ia: usize,           // dernier choix dans "Jouer" (1, 3, 5 ou 10)
     #[serde(alias = "villes_neutres")]
     pub villes_total: usize,    // villes sur l'ile au total : 15 a 40
     pub montagnes_pct: u32,     // 0 a 30
@@ -47,7 +47,9 @@ impl Reglages {
 
     /// Garde chaque valeur dans ses limites.
     pub fn borne(mut self) -> Reglages {
-        self.nb_ia = self.nb_ia.clamp(1, crate::jeu::MAX_IA);
+        // seulement 1, 3, 5 ou 10 IA : on prend le choix le plus proche (ex. un ancien 4 -> 5)
+        let n = self.nb_ia;
+        self.nb_ia = *crate::jeu::CHOIX_IA.iter().min_by_key(|c| (c.abs_diff(n), **c)).unwrap();
         self.villes_total = self.villes_total.clamp(15, 40);
         self.montagnes_pct = self.montagnes_pct.min(30);
         self.taille = self.taille.min(TAILLES.len() - 1);
@@ -77,13 +79,20 @@ mod tests {
     fn reglages_extremes_generent_une_ile() {
         for taille in 0..TAILLES.len() {
             for (villes, montagnes) in [(15, 0), (40, 30), (40, 0), (15, 30)] {
-                let r = Reglages { nb_ia: 4, villes_total: villes, montagnes_pct: montagnes, taille, ..Default::default() };
+                let r = Reglages { nb_ia: 10, villes_total: villes, montagnes_pct: montagnes, taille, ..Default::default() };
                 let (mut cfg, _) = Config::charger();
                 cfg.carte.seed = 3;
                 r.appliquer(&mut cfg);
-                let j = Jeu::nouveau(cfg, 4);
+                let j = Jeu::nouveau(cfg, 10);
                 assert_eq!(j.villes.len(), villes);
             }
         }
+    
+    }
+
+    #[test]
+    fn nb_ia_ramene_aux_choix() {
+        let b = |n| Reglages { nb_ia: n, ..Default::default() }.borne().nb_ia;
+        assert_eq!((b(0), b(1), b(2), b(3), b(4), b(5), b(7), b(8), b(10), b(50)), (1, 1, 1, 3, 3, 5, 5, 10, 10, 10));
     }
 }

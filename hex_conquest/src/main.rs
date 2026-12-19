@@ -12,7 +12,7 @@ mod reglages;
 
 use carte::{Case, Terrain};
 use config::Config;
-use jeu::{nom_ia, Branche, Jeu, Proprio, Ton, MAX_IA};
+use jeu::{nom_ia, Branche, Jeu, Proprio, Ton, CHOIX_IA, MAX_IA};
 use reglages::{Reglages, TAILLES, VITESSES_IA};
 use macroquad::prelude::*;
 
@@ -21,12 +21,18 @@ const BARRE_H: f32 = 36.0;
 
 const C_OCEAN: Color = Color::new(0.09, 0.20, 0.42, 1.0);
 const C_OCEAN_BORD: Color = Color::new(0.07, 0.16, 0.35, 1.0);
-/// Couleurs des IA : bleue, rouge, violette, rose.
+/// Couleurs des IA : bleue, rouge, violette, rose, cyan, jaune, blanche, marron, lime, bordeaux.
 const C_IAS: [Color; MAX_IA] = [
     Color::new(0.30, 0.68, 1.0, 1.0),
     Color::new(0.92, 0.25, 0.25, 1.0),
     Color::new(0.68, 0.40, 0.98, 1.0),
     Color::new(1.0, 0.45, 0.78, 1.0),
+    Color::new(0.20, 0.92, 0.92, 1.0),
+    Color::new(1.0, 0.90, 0.20, 1.0),
+    Color::new(0.96, 0.96, 0.96, 1.0),
+    Color::new(0.62, 0.42, 0.25, 1.0),
+    Color::new(0.65, 1.0, 0.30, 1.0),
+    Color::new(0.60, 0.10, 0.25, 1.0),
 ];
 const C_PLAINE: Color = Color::new(0.36, 0.66, 0.30, 1.0);
 const C_PLAINE_BORD: Color = Color::new(0.28, 0.54, 0.23, 1.0);
@@ -501,7 +507,7 @@ impl Etat {
         let (pu, pg) = j.prod_totale();
         let soldats: f64 = j.villes.iter().filter(|v| v.proprio == Proprio::Joueur).map(|v| v.soldats).sum();
         let txt = format!(
-            "{}   Or {} (+{}/s)   Soldats {} (+{}/s)   {} {}/{}   {}   x{}{}   FPS {} (logique {})",
+            "{}   Or {} (+{}/s)   Soldats {} (+{}/s)   {} {}/{}   {}   x{}{}   FPS {}",
             if j.est_archipel() { "ARCHIPEL" } else { "ILE" },
             fmt_n(j.or),
             fmt_n(pg),
@@ -514,7 +520,6 @@ impl Etat {
             self.ui.vitesse,
             if self.ui.pause { " PAUSE" } else { "" },
             get_fps(),
-            j.cfg.jeu.ticks_par_seconde,
         );
         draw_text(&txt, 12.0, 24.0, 19.0, WHITE);
         // une pastille par IA : nombre de villes (X = eliminee)
@@ -523,7 +528,7 @@ impl Etat {
             let t = if j.ia_eliminees[id] { "X".to_string() } else { j.nb_villes(Proprio::Ia(id)).to_string() };
             draw_circle(x + 6.0, 18.0, 7.0, C_IAS[id]);
             draw_text(&t, x + 17.0, 24.0, 19.0, C_IAS[id]);
-            x += 17.0 + measure_text(&t, None, 19, 1.0).width + 16.0;
+            x += 17.0 + measure_text(&t, None, 19, 1.0).width + 10.0;
         }
     }
 
@@ -893,23 +898,25 @@ impl App {
         self.titre("JOUER", 180.0);
         texte_centre("Contre combien d'IA ?", cx, 250.0, 32.0, WHITE);
         let (w, esp) = (110.0, 24.0);
-        let x0 = cx - (MAX_IA as f32 * w + (MAX_IA - 1) as f32 * esp) / 2.0;
-        for n in 1..=MAX_IA {
-            let x = x0 + (n - 1) as f32 * (w + esp);
-            let touche = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4][n - 1];
+        let nb = CHOIX_IA.len();
+        let x0 = cx - (nb as f32 * w + (nb - 1) as f32 * esp) / 2.0;
+        for (k, &n) in CHOIX_IA.iter().enumerate() {
+            let x = x0 + k as f32 * (w + esp);
+            let touche = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4][k];
             if bouton_taille(x, 285.0, w, w, &n.to_string(), self.reglages.nb_ia == n, 54.0) || is_key_pressed(touche) {
                 self.reglages.nb_ia = n;
             }
         }
-        // les adversaires choisis
+        // les adversaires choisis (plus serres quand il y en a beaucoup)
         let n = self.reglages.nb_ia;
-        let larg = 170.0;
+        let larg = (1200.0 / n as f32).min(170.0);
+        let taille_nom = if n > 5 { 17.0 } else { 22.0 };
         let x0 = cx - n as f32 * larg / 2.0;
         for id in 0..n {
             let x = x0 + id as f32 * larg + larg / 2.0;
             draw_circle(x, 450.0, 22.0, Color::new(0.1, 0.1, 0.1, 1.0));
             draw_circle(x, 450.0, 19.0, C_IAS[id]);
-            texte_centre(&nom_ia(id), x, 495.0, 22.0, C_IAS[id]);
+            texte_centre(&nom_ia(id), x, 495.0, taille_nom, C_IAS[id]);
         }
         texte_centre("Chacun pour soi : les IA t'attaquent ET s'attaquent entre elles.", cx, 550.0, 22.0, LIGHTGRAY);
         let (tl, _, _) = TAILLES[self.reglages.taille];
@@ -1014,14 +1021,14 @@ async fn main() {
         match ecran.as_str() {
             "menu" => app.ecran = Ecran::Menu,
             "choix" => {
-                app.reglages.nb_ia = 4;
+                app.reglages.nb_ia = 10;
                 app.ecran = Ecran::ChoixIa;
             }
             "reglages" => app.ecran = Ecran::Reglages,
             "archipel" => {
                 let (mut cfg, infos) = Config::charger();
                 app.reglages.appliquer(&mut cfg);
-                let mut etat = Etat::nouveau(cfg, infos, 4);
+                let mut etat = Etat::nouveau(cfg, infos, 10);
                 etat.prendre_toute_l_ile();
                 etat.dezoomer();
                 app.partie = Some(etat);
@@ -1030,7 +1037,7 @@ async fn main() {
             _ => {
                 let (mut cfg, infos) = Config::charger();
                 app.reglages.appliquer(&mut cfg);
-                app.partie = Some(Etat::nouveau(cfg, infos, 4));
+                app.partie = Some(Etat::nouveau(cfg, infos, 10));
                 app.ecran = Ecran::Jeu;
             }
         }
