@@ -155,7 +155,7 @@ pub fn generer(echelle: Echelle, cfg: &EspaceConfig, n: usize, nb_ia: usize, emp
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::config::Config;
     use crate::echelle::Echelle;
     use crate::jeu::{Jeu, Proprio};
@@ -177,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn de_l_ile_a_l_univers() {
+    fn de_l_ile_a_la_galaxie() {
         for seed in [3u64, 17, 29] {
             let (mut cfg, _) = Config::charger();
             cfg.carte.seed = seed;
@@ -196,15 +196,18 @@ mod tests {
                 assert!(((u_avant - u_apres) / u_avant).abs() < 1e-9, "{e:?} : rendement garde");
                 assert_eq!(j.villes.len(), j.lieux_voulus(e), "{e:?}");
                 assert!(j.villes[0].nom.contains(&nom), "{e:?} : ta nation garde son nom");
+                let galaxie = e == Echelle::Galaxie;
                 for id in 0..3 {
-                    assert_eq!(j.villes[id + 1].proprio, Proprio::Ia(id));
+                    if !galaxie {
+                        assert_eq!(j.villes[id + 1].proprio, Proprio::Ia(id));
+                    }
                 }
                 let a = j.liaisons.as_ref().unwrap();
                 let aretes: Vec<(usize, usize)> = a.liens.iter().map(|p| (p.a, p.b)).collect();
                 assert!(connexe(j.villes.len(), &aretes), "{e:?} : tout est relie");
                 for p in &a.liens {
                     assert!(p.cases.windows(2).all(|w| w[0].distance(w[1]) == 1), "{e:?} : route continue");
-                    if !a.libre && e != Echelle::Continent {
+                    if !a.libre && e != Echelle::Continent && !galaxie {
                         assert!(p.cases.iter().all(|c| j.carte.est_plaine(*c)), "{e:?} : route praticable");
                     }
                 }
@@ -218,10 +221,10 @@ mod tests {
                 for (i, v) in j.villes.iter().enumerate() {
                     assert_eq!(j.region_de(v.case), Some(i), "{e:?} : chaque lieu a sa region");
                 }
-                assert!(!j.souvenirs.is_empty(), "{e:?} : souvenirs de l'echelle d'avant");
+                assert!(galaxie || !j.souvenirs.is_empty(), "{e:?} : souvenirs de l'echelle d'avant");
             }
-            assert_eq!(j.echelle, Echelle::Univers);
-            assert!(j.passer_echelle_suivante().is_err(), "l'univers est la derniere echelle");
+            assert_eq!(j.echelle, Echelle::Galaxie);
+            assert!(j.passer_echelle_suivante().is_err(), "la galaxie est la derniere echelle de la demo");
         }
     }
 
@@ -243,7 +246,7 @@ mod tests {
 
     #[test]
     fn ia_joue_dans_l_espace() {
-        for fin in [Echelle::Systeme, Echelle::Galaxie, Echelle::Univers] {
+        for fin in [Echelle::Systeme, Echelle::Secteur] {
             let mut j = jusqu_a(21, 5, fin);
             let min = j.attaque_min_ia;
             for _ in 0..(64 * 600) {

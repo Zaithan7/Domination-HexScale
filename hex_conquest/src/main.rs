@@ -12,6 +12,7 @@ mod couleurs;
 mod donnees;
 mod echelle;
 mod espace;
+mod galaxie;
 mod ia;
 mod interface;
 mod jeu;
@@ -814,7 +815,7 @@ impl Etat {
             }
             match e.suivante() {
                 Some(s) => texte_centre(&format!("ENTREE : dezoomer vers {}", s.nom()), cx, cy + 18.0, 24.0, YELLOW),
-                None => texte_centre("Tu as conquis l'univers. Fin de la demo !", cx, cy + 18.0, 22.0, YELLOW),
+                None => texte_centre("Le Noyau est tombe : la galaxie est a toi. Fin de la demo !", cx, cy + 18.0, 22.0, YELLOW),
             }
             texte_centre(&format!("Temps : {}  -  N : rejouer   M : menu", format_temps(self.jeu.temps_total)), cx, cy + 45.0, 20.0, WHITE);
         } else if self.jeu.perdu() {
@@ -1092,7 +1093,7 @@ impl App {
         self.fond();
         let cx = screen_width() / 2.0;
         self.titre("DOMINATION HEXSCALE", 210.0);
-        texte_centre("De l'ile a l'univers : conquiers chaque echelle", cx, 262.0, 26.0, Color::new(0.85, 0.87, 0.92, 1.0));
+        texte_centre("De l'ile a la galaxie : conquiers chaque echelle", cx, 262.0, 26.0, Color::new(0.85, 0.87, 0.92, 1.0));
         let (w, h) = (340.0, 62.0);
         let x = cx - w / 2.0;
         let mut y = 330.0;

@@ -33,6 +33,7 @@ pub fn nom_couleur_ia(couleurs_ia: &[usize], id: usize) -> String {
     }
 }
 
+#[derive(Clone)]
 pub struct Ville {
     pub nom: String,
     pub case: Case,
@@ -161,6 +162,8 @@ pub struct Jeu {
     pub routes: Vec<bool>,
     /// Soleil du systeme solaire (pour dessiner les orbites).
     pub etoile: Option<Case>,
+    /// Galaxie : ou dessiner la spirale en fond.
+    pub fond_galaxie: Option<crate::galaxie::FondGalaxie>,
     /// Region de chaque case (index de la ville la plus proche par la terre), voir `Carte::regions`.
     pub regions: Vec<Option<usize>>,
     /// Couleur de nation du joueur (index dans `couleurs::PALETTE`).
@@ -303,6 +306,7 @@ impl Jeu {
                 zone_capitale: None,
                 routes: Vec::new(),
                 etoile: None,
+                fond_galaxie: None,
                 regions,
                 couleur_joueur: couleur,
                 couleurs_ia: couleurs,
@@ -920,6 +924,11 @@ impl Jeu {
     /// Quand tu tiens `capitulation_pct` % des lieux, tous les autres se rendent (sans perdre de niveau)
     /// et les armees ennemies en route rentrent chez elles. Evite la longue fin sans enjeu.
     pub fn verifier_capitulation(&mut self) {
+        // galaxie : pas de capitulation a 80 %, il faut prendre le noyau du boss
+        if self.noyau_boss.is_some() {
+            self.verifier_noyau();
+            return;
+        }
         let pct = self.cfg.jeu.capitulation_pct;
         if pct <= 0.0 || self.villes.is_empty() || self.gagne() {
             return;

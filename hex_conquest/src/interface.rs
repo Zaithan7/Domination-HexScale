@@ -209,7 +209,8 @@ impl Etat {
         panneau(x, y, w, h);
         rendu::ecrire_style("STATS", x + 16.0, y + 32.0, 24.0, C_ACCENT, Style::Titre);
         let e = j.echelle;
-        let sous = if e == Echelle::Ile { format!("{}  -  echelle 1 / 7", e.titre()) } else { format!("{}  -  echelle {} / 7  (x{})", e.titre(), e.numero(), fmt_n(j.mult)) };
+        let fin = Echelle::FINALE;
+        let sous = if e == Echelle::Ile { format!("{}  -  echelle 1 / {fin}", e.titre()) } else { format!("{}  -  echelle {} / {fin}  (x{})", e.titre(), e.numero(), fmt_n(j.mult)) };
         rendu::ecrire(&sous, x + 16.0, y + 56.0, 14.0, Color::new(0.75, 0.77, 0.82, 1.0));
         let mut cx = x + 190.0;
         for (nom, val, sous) in &colonnes {

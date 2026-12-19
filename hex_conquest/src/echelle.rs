@@ -146,6 +146,8 @@ pub enum Echelle {
     Systeme,
     Secteur,
     Galaxie,
+    /// Pas dans la demo (la galaxie est la fin) : garde pour le futur mode Infini.
+    #[allow(dead_code)]
     Univers,
 }
 
@@ -263,7 +265,10 @@ impl Echelle {
         [Echelle::Ile, Echelle::Archipel, Echelle::Continent, Echelle::Systeme, Echelle::Secteur, Echelle::Galaxie].into_iter().find(|e| e.suivante() == Some(self))
     }
 
-    /// L'echelle suivante (None = l'univers, la derniere).
+    /// Numero de la derniere echelle de la demo (la galaxie).
+    pub const FINALE: u32 = 6;
+
+    /// L'echelle suivante (None = la galaxie, la derniere de la demo).
     pub fn suivante(self) -> Option<Echelle> {
         match self {
             Echelle::Ile => Some(Echelle::Archipel),
@@ -271,8 +276,7 @@ impl Echelle {
             Echelle::Continent => Some(Echelle::Systeme),
             Echelle::Systeme => Some(Echelle::Secteur),
             Echelle::Secteur => Some(Echelle::Galaxie),
-            Echelle::Galaxie => Some(Echelle::Univers),
-            Echelle::Univers => None,
+            Echelle::Galaxie | Echelle::Univers => None,
         }
     }
 }
@@ -386,6 +390,8 @@ impl Jeu {
             Echelle::Ile => self.cfg.jeu.villes_total,
             Echelle::Archipel => self.cfg.archipel.iles_total,
             Echelle::Continent => self.cfg.continent.territoires_total,
+            // ton secteur x5, plus le noyau du boss
+            Echelle::Galaxie => self.cfg.espace.lieux_total.max(self.nb_ia + 2) * crate::galaxie::COPIES + 1,
             _ => self.cfg.espace.lieux_total,
         }
         .max(self.nb_ia + 2)
@@ -397,6 +403,9 @@ impl Jeu {
         };
         if !self.gagne() {
             return Err(format!("Conquiers d'abord tout {}", self.echelle.nom()));
+        }
+        if suivante == Echelle::Galaxie {
+            return self.passer_en_galaxie();
         }
         let nb_lieux = self.nb_villes_joueur();
         // total des troupes du joueur a la fin de l'echelle (lieux + armees en route)
