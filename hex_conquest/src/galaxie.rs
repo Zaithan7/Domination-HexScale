@@ -151,7 +151,10 @@ impl Jeu {
                 }
             }
         }
-        villes.push(Ville { nom: "Noyau galactique (boss)".into(), case: noyau, proprio: Proprio::Ia(0), level: 1, soldats: troupes_fin.max(1.0) });
+        // le boss : deja haut niveau, une garnison plus grosse que toute ton armee
+        let niveau_boss = self.cfg.ia.boss_niveau_depart.clamp(1, self.cfg.jeu.niveau_max_boss);
+        let garnison = troupes_fin.max(1.0) * self.cfg.ia.boss_garnison.max(0.1);
+        villes.push(Ville { nom: "Noyau galactique (boss)".into(), case: noyau, proprio: Proprio::Ia(0), level: niveau_boss, soldats: garnison });
 
         let (xn, yn) = decale((0.0, 0.0));
         self.fond_galaxie = Some(FondGalaxie { noyau: (xn, yn), rayon: d, rayon_copie: rho });
@@ -220,6 +223,7 @@ mod tests {
             }
             let avant: Vec<(String, u32, f64)> = j.villes.iter().map(|v| (v.nom.clone(), v.level, v.soldats)).collect();
             let (u, _) = j.prod_totale();
+            let armee: f64 = j.villes.iter().map(|v| v.soldats).sum();
             assert_eq!(j.passer_echelle_suivante().unwrap(), Echelle::Galaxie);
             let n = avant.len();
             assert_eq!(j.villes.len(), n * COPIES + 1, "125 systemes + le noyau");
@@ -245,6 +249,9 @@ mod tests {
             let (x, y) = j.villes[ic].case.centre(1.0);
             assert!((x - f.noyau.0).abs() < 2.0 && (y - f.noyau.1).abs() < 2.0);
             assert_eq!(j.niveau_max_ville(ic), 125);
+            // le boss part fort : niveau 50, garnison 2x ton armee
+            assert_eq!(j.villes[ic].level, 50);
+            assert!((j.villes[ic].soldats - 2.0 * armee).abs() < 1e-6 * armee);
             // tout est relie, et on ne passe que par ses lieux
             let l = j.liaisons.as_ref().unwrap();
             assert!(connexe(j.villes.len(), &l.liens.iter().map(|p| (p.a, p.b)).collect::<Vec<_>>()));
@@ -271,6 +278,24 @@ mod tests {
         j.villes[ic].proprio = Proprio::Joueur;
         j.tick();
         assert!(j.gagne(), "le noyau est pris : tout capitule");
+    }
+
+    /// Le noyau produit 10x plus qu'un lieu normal du meme niveau.
+    #[test]
+    fn le_noyau_produit_comme_un_secteur() {
+        let mut j = jeu_test_galaxie();
+        let ic = j.noyau_boss.unwrap();
+        let neutre = (0..j.villes.len()).find(|&i| j.villes[i].proprio == Proprio::Neutre).unwrap();
+        j.villes[neutre].proprio = Proprio::Ia(0);
+        j.villes[neutre].level = j.villes[ic].level;
+        let (a0, b0) = (j.villes[ic].soldats, j.villes[neutre].soldats);
+        j.tick();
+        let (da, db) = (j.villes[ic].soldats - a0, j.villes[neutre].soldats - b0);
+        assert!((da / db - 10.0).abs() < 1e-6, "x{}", da / db);
+    }
+
+    fn jeu_test_galaxie() -> Jeu {
+        jusqu_a(9, 1, Echelle::Galaxie)
     }
 
     #[test]

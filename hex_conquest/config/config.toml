@@ -31,7 +31,7 @@ montagnes_pct  = 12     # % des plaines transformees en montagnes (grises, infra
 [ia]
 # L'IA bleue part de la ville la plus eloignee de ta capitale.
 active         = true
-or_depart      = 2500
+or_depart      = 0      # or de depart de chaque IA (0 : comme toi, elle monte avec ce qu'elle produit)
 soldats_depart = 2500
 reflexion_s    = 1.5    # elle decide toutes les 1.5 s de jeu
 amelioration_s = 3.0    # toutes les 3 s, chaque IA monte UNE ville d'un niveau, sans payer
@@ -45,6 +45,16 @@ attaque_min    = 1000   # une attaque fait au moins 1000 soldats sur l'ile
 #                          ile archipel continent systeme secteur galaxie (boss)
 attaques_max_par_echelle = [1,  1,       2,        2,      2,      3]
 # Elle vise en priorite les villes les plus proches de sa capitale.
+
+# --- Difficulte (2026-12-20) ---
+depense_or             = true  # l'IA depense aussi son or pour s'ameliorer, comme ton auto level up
+depense_or_des_echelle = 2     # ... a partir de l'archipel (1 = des l'ile : tres dur a 10 IA)
+cout_or_ia             = 1.0   # prix des niveaux pour l'IA, x le tien (2 = elle monte 2x moins vite)
+coalition              = true  # quand tu tiens le plus de lieux, toutes les IA t'attaquent en premier
+# Le boss de la galaxie (une seule IA, au noyau) :
+boss_niveau_depart     = 50    # le noyau part du niveau 50 (il monte jusqu'a 125)
+boss_garnison          = 2.0   # garnison de depart = 2x ton armee entiere a la fin du secteur
+boss_production        = 10.0  # le noyau produit 10x plus qu'un systeme du meme niveau
 
 [archipel]
 # Echelle 2 : quand toute l'ile est a toi, on dezoome sur un archipel.

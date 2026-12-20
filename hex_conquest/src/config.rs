@@ -82,11 +82,43 @@ pub struct IaConfig {
     pub attaque_min: f64,    // une attaque d'IA fait au moins ce nombre de soldats (echelle ile)
     /// armees max en route en meme temps par IA, a chaque echelle (la derniere valeur ensuite)
     pub attaques_max_par_echelle: Vec<usize>,
+    /// L'IA depense aussi son or pour ameliorer ses villes, comme ton auto level up
+    /// (en plus de son niveau gratuit a rythme fixe).
+    pub depense_or: bool,
+    /// ... a partir de cette echelle (1 = l'ile, 2 = l'archipel...).
+    pub depense_or_des_echelle: u32,
+    /// Prix des niveaux pour l'IA, x celui que tu paies (2 = elle monte 2x moins vite que toi avec son or).
+    pub cout_or_ia: f64,
+    /// Coalition : quand tu tiens le plus de lieux, les IA t'attaquent en premier.
+    pub coalition: bool,
+    /// Le boss de la galaxie : niveau de depart du noyau,
+    pub boss_niveau_depart: u32,
+    /// sa garnison au depart (x ton armee entiere a la fin du secteur),
+    pub boss_garnison: f64,
+    /// et sa production (x celle d'un lieu normal du meme niveau).
+    pub boss_production: f64,
 }
 
 impl Default for IaConfig {
     fn default() -> Self {
-        IaConfig { active: true, or_depart: 2500.0, soldats_depart: 2500.0, reflexion_s: 1.5, amelioration_s: 3.0, marge_attaque: 1.15, fractions: vec![0.1, 0.5], attaque_min: 1000.0, attaques_max_par_echelle: vec![1, 1, 2, 2, 2, 3] }
+        IaConfig {
+            active: true,
+            or_depart: 0.0,
+            soldats_depart: 2500.0,
+            reflexion_s: 1.5,
+            amelioration_s: 3.0,
+            marge_attaque: 1.15,
+            fractions: vec![0.1, 0.5],
+            attaque_min: 1000.0,
+            attaques_max_par_echelle: vec![1, 1, 2, 2, 2, 3],
+            depense_or: true,
+            depense_or_des_echelle: 2,
+            cout_or_ia: 1.0,
+            coalition: true,
+            boss_niveau_depart: 50,
+            boss_garnison: 2.0,
+            boss_production: 10.0,
+        }
     }
 }
 

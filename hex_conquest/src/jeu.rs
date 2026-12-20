@@ -340,7 +340,8 @@ impl Jeu {
         // Production (bonus revenus du commandant pour le joueur)
         let bonus_rev = 1.0 + self.bonus_revenus();
         let m = self.mult;
-        for v in &mut self.villes {
+        let noyau = self.noyau_boss;
+        for (i, v) in self.villes.iter_mut().enumerate() {
             let stats = self.cfg.niveau(v.level);
             match v.proprio {
                 Proprio::Joueur => {
@@ -348,8 +349,10 @@ impl Jeu {
                     self.or += stats.prod_gold * m * bonus_rev * dt;
                 }
                 Proprio::Ia(id) => {
-                    v.soldats += stats.prod_unite * m * dt;
-                    self.or_ia[id] += stats.prod_gold * m * dt;
+                    // le noyau du boss produit comme tout un secteur
+                    let k = if noyau == Some(i) { self.cfg.ia.boss_production.max(1.0) } else { 1.0 };
+                    v.soldats += stats.prod_unite * m * k * dt;
+                    self.or_ia[id] += stats.prod_gold * m * k * dt;
                 }
                 Proprio::Neutre if self.cfg.jeu.neutres_produisent => {
                     v.soldats += stats.prod_unite * m * dt;
@@ -844,7 +847,8 @@ impl Jeu {
         if v.level >= self.niveau_max_ville(ville) {
             return None;
         }
-        Some(self.cfg.niveau(v.level + 1).min_gold_update * self.mult)
+        let k = if v.proprio.est_ia() { self.cfg.ia.cout_or_ia.max(0.01) } else { 1.0 };
+        Some(self.cfg.niveau(v.level + 1).min_gold_update * self.mult * k)
     }
 
     /// Ameliore une ville avec l'or de son proprietaire.
@@ -1342,6 +1346,49 @@ mod tests {
         j.or_ia[0] = 1e6;
         j.ameliorer_tout(IA0);
         assert_eq!(j.villes[1].level, 10);
+    }
+
+    /// Coalition : quand tu menes, l'IA attaque tes lieux avant la ville neutre la plus proche.
+    #[test]
+    fn coalition_quand_tu_menes() {
+        for coalition in [true, false] {
+            let mut j = jeu_test();
+            j.cfg.ia.coalition = coalition;
+            let cap = j.ia_capitales[0];
+            let c = j.villes[cap].case;
+            let mut neutres: Vec<usize> = (0..j.villes.len()).filter(|&i| j.villes[i].proprio == Proprio::Neutre).collect();
+            neutres.sort_by_key(|&i| c.distance(j.villes[i].case));
+            let proche = neutres[0];
+            // toi : ta capitale + 2 lieux loin de l'IA (3 contre 1 : tu menes)
+            for &i in &neutres[neutres.len() - 2..] {
+                j.villes[i].proprio = Proprio::Joueur;
+                j.villes[i].soldats = 0.0;
+            }
+            j.villes[proche].soldats = 0.0;
+            j.villes[cap].soldats = 1e6;
+            assert!(j.joueur_en_tete());
+            j.ia_penser();
+            let cible = j.armees.iter().find(|a| a.proprio == IA0).map(|a| a.cible).expect("l'IA attaque");
+            if coalition {
+                assert_eq!(j.villes[cible].proprio, Proprio::Joueur, "coalition : c'est toi qu'elle vise");
+            } else {
+                assert_eq!(cible, proche, "sans coalition : la ville la plus proche de sa capitale");
+            }
+        }
+    }
+
+    /// L'IA depense son or a partir de l'archipel seulement (sur l'ile : son niveau gratuit, rien d'autre).
+    #[test]
+    fn ia_depense_son_or_a_partir_de_l_archipel() {
+        let mut j = jeu_test();
+        let cap = j.ia_capitales[0];
+        assert_eq!(j.or_ia[0], 0.0, "l'IA part sans or, comme toi");
+        j.or_ia[0] = 1e9;
+        j.ia_penser();
+        assert_eq!(j.villes[cap].level, 1, "ile : pas d'achat de niveaux");
+        j.echelle = Echelle::Archipel;
+        j.ia_penser();
+        assert_eq!(j.villes[cap].level, 15, "archipel : elle achete jusqu'a son plafond (15)");
     }
 
     /// Une ville seule, sans or au depart : 1 -> 10 en 5 s, puis 5 s, 7 s, 8 s... par niveau.

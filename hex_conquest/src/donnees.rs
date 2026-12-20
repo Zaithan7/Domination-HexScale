@@ -39,6 +39,18 @@ mod tests {
         }
         let mut sources: Vec<usize> = (0..j.villes.len()).filter(|&i| j.villes[i].proprio == Proprio::Joueur).collect();
         sources.sort_by(|a, b| j.villes[*b].soldats.total_cmp(&j.villes[*a].soldats));
+        // galaxie : comme un humain, il vise le noyau du boss des qu'une ville peut le prendre,
+        // sinon il regroupe tout pres du noyau quand son armee entiere suffirait
+        if let Some(c) = j.noyau_boss.filter(|&c| j.villes[c].proprio != Proprio::Joueur) {
+            let besoin = j.defense_de(c) * 1.2;
+            if !j.armees.iter().any(|a| a.proprio == Proprio::Joueur && a.cible == c) {
+                for &s in &sources {
+                    if j.villes[s].soldats >= besoin && j.envoyer(s, c, 1.0).is_ok() {
+                        return;
+                    }
+                }
+            }
+        }
         let deja: Vec<usize> = j.armees.iter().filter(|a| a.proprio == Proprio::Joueur).map(|a| a.cible).collect();
         for &s in sources.iter().take(3) {
             let mut cibles: Vec<usize> = (0..j.villes.len()).filter(|&t| j.villes[t].proprio != Proprio::Joueur && !deja.contains(&t)).collect();
@@ -54,6 +66,30 @@ mod tests {
                 if j.envoyer(s, t, fraction).is_ok() {
                     return;
                 }
+            }
+        }
+        // Rien de prenable avec une seule ville : comme un humain (touche R), il regroupe tout
+        // pres de la cible la plus faible (le noyau en galaxie) des que son armee entiere suffit.
+        if j.armees.iter().any(|a| a.proprio == Proprio::Joueur) {
+            return;
+        }
+        let total: f64 = sources.iter().map(|&s| j.villes[s].soldats).sum();
+        let mut cibles: Vec<usize> = (0..j.villes.len()).filter(|&t| j.villes[t].proprio != Proprio::Joueur).collect();
+        cibles.sort_by(|a, b| j.defense_de(*a).total_cmp(&j.defense_de(*b)));
+        if let Some(c) = j.noyau_boss.filter(|&c| j.villes[c].proprio != Proprio::Joueur) {
+            cibles.retain(|&t| t != c);
+            cibles.insert(0, c);
+        }
+        for t in cibles.into_iter().take(5) {
+            let besoin = (j.defense_de(t) * 1.3 + 10.0 * j.mult) * 1.15;
+            if total < besoin {
+                continue;
+            }
+            let mut bases = sources.clone();
+            bases.sort_by_key(|&s| j.villes[s].case.distance(j.villes[t].case));
+            if let Some(&base) = bases.iter().take(4).find(|&&s| j.chemin(s, t).is_some()) {
+                let _ = j.regrouper(base);
+                return;
             }
         }
     }
@@ -104,6 +140,25 @@ mod tests {
                 cfg.carte.seed = seed * 7919 + nb_ia as u64;
                 // reglage par defaut du jeu : IA lentes (une amelioration gratuite toutes les 5 s)
                 cfg.ia.amelioration_s = 5.0;
+                // essais d'equilibrage : HEXC_IA="coalition=0,or=0,boss_prod=25,..." (reglages [ia] du bot)
+                for kv in std::env::var("HEXC_IA").unwrap_or_default().split(',').filter(|x| !x.is_empty()) {
+                    let (k, v) = kv.split_once('=').unwrap_or((kv, "1"));
+                    let f: f64 = v.parse().unwrap_or(1.0);
+                    match k {
+                        "coalition" => cfg.ia.coalition = f != 0.0,
+                        "or" => cfg.ia.depense_or = f != 0.0,
+                        "boss_niveau" => cfg.ia.boss_niveau_depart = f as u32,
+                        "boss_garnison" => cfg.ia.boss_garnison = f,
+                        "boss_prod" => cfg.ia.boss_production = f,
+                        "amelioration" => cfg.ia.amelioration_s = f,
+                        "reflexion" => cfg.ia.reflexion_s = f,
+                        "marge" => cfg.ia.marge_attaque = f,
+                        "or_depart" => cfg.ia.or_depart = f,
+                        "cout_ia" => cfg.ia.cout_or_ia = f,
+                        "or_des" => cfg.ia.depense_or_des_echelle = f as u32,
+                        _ => panic!("HEXC_IA : reglage inconnu {k}"),
+                    }
+                }
                 let mut j = Jeu::nouveau(cfg, nb_ia);
                 let mut t_echelle = 0.0;
                 let mut prochain_bot = 0.0;
