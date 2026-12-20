@@ -25,7 +25,7 @@ fn se_croisent(a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)) -> bo
     o1 * o2 < 0.0 && o3 * o4 < 0.0
 }
 
-fn dist_point_segment(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
+pub(crate) fn dist_point_segment(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let l2 = dx * dx + dy * dy;
     let t = if l2 == 0.0 { 0.0 } else { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / l2).clamp(0.0, 1.0) };
@@ -156,5 +156,5 @@ pub fn poser_routes(carte: &mut Carte, centres: &[Case], aretes: &[(usize, usize
             carte.poser(c, Terrain::Plaine);
         }
     }
-    (Liaisons { liens }, route)
+    (Liaisons { liens, libre: false }, route)
 }

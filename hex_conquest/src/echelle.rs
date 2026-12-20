@@ -7,8 +7,11 @@
 //!   meme ratio qu'au debut, d'ou la sensation de recommencer ;
 //! - meme nombre d'IA, toutes de retour.
 //!
-//! A partir de l'archipel, les armees ne passent que par des **liaisons**
-//! (ponts sur l'archipel, frontieres communes sur le continent), et seulement a travers tes lieux.
+//! Ou passent les armees :
+//! - ile et continent : partout sur la terre (on attaque n'importe quel lieu) ;
+//! - archipel : seulement par les ponts, et a travers tes iles ;
+//! - systeme solaire : en ligne droite vers n'importe quelle planete (sauf a travers le soleil) ;
+//! - secteur et galaxie : par les routes spatiales, et a travers tes lieux.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -143,6 +146,8 @@ pub enum Echelle {
     Systeme,
     Secteur,
     Galaxie,
+    /// Pas dans la demo (la galaxie est la fin) : garde pour le futur mode Infini.
+    #[allow(dead_code)]
     Univers,
 }
 
@@ -197,8 +202,8 @@ impl Echelle {
             Echelle::Archipel => "Iles",
             Echelle::Continent => "Territoires",
             Echelle::Systeme => "Planetes",
-            Echelle::Secteur => "Systemes",
-            Echelle::Galaxie => "Secteurs",
+            // la galaxie : ton secteur x5, donc toujours des systemes
+            Echelle::Secteur | Echelle::Galaxie => "Systemes",
             Echelle::Univers => "Galaxies",
         }
     }
@@ -210,8 +215,7 @@ impl Echelle {
             Echelle::Archipel => "une de tes iles",
             Echelle::Continent => "un de tes territoires",
             Echelle::Systeme => "une de tes planetes",
-            Echelle::Secteur => "un de tes systemes",
-            Echelle::Galaxie => "un de tes secteurs",
+            Echelle::Secteur | Echelle::Galaxie => "un de tes systemes",
             Echelle::Univers => "une de tes galaxies",
         }
     }
@@ -249,7 +253,8 @@ impl Echelle {
         match self {
             Echelle::Ile => "Aucun chemin libre (ocean, montagnes ou villes)",
             Echelle::Archipel => "Pas de pont : il faut un pont depuis une de tes iles",
-            Echelle::Continent => "Pas de frontiere commune : il faut passer par tes territoires",
+            Echelle::Continent => "Aucun chemin libre sur la terre (mer, montagnes ou capitales)",
+            Echelle::Systeme => "Le soleil barre la route : passe par une autre planete",
             _ => "Pas de route : il faut une route depuis un de tes lieux",
         }
     }
@@ -259,7 +264,10 @@ impl Echelle {
         [Echelle::Ile, Echelle::Archipel, Echelle::Continent, Echelle::Systeme, Echelle::Secteur, Echelle::Galaxie].into_iter().find(|e| e.suivante() == Some(self))
     }
 
-    /// L'echelle suivante (None = l'univers, la derniere).
+    /// Numero de la derniere echelle de la demo (la galaxie).
+    pub const FINALE: u32 = 6;
+
+    /// L'echelle suivante (None = la galaxie, la derniere de la demo).
     pub fn suivante(self) -> Option<Echelle> {
         match self {
             Echelle::Ile => Some(Echelle::Archipel),
@@ -267,8 +275,7 @@ impl Echelle {
             Echelle::Continent => Some(Echelle::Systeme),
             Echelle::Systeme => Some(Echelle::Secteur),
             Echelle::Secteur => Some(Echelle::Galaxie),
-            Echelle::Galaxie => Some(Echelle::Univers),
-            Echelle::Univers => None,
+            Echelle::Galaxie | Echelle::Univers => None,
         }
     }
 }
@@ -301,6 +308,9 @@ impl Liaison {
 /// Toutes les liaisons d'une echelle : les armees ne passent que par elles.
 pub struct Liaisons {
     pub liens: Vec<Liaison>,
+    /// vrai = on peut passer par n'importe quel lieu (systeme solaire : on attaque partout),
+    /// faux = seulement par TES lieux (archipel, secteur, galaxie)
+    pub libre: bool,
 }
 
 impl Liaisons {
@@ -329,8 +339,8 @@ impl Liaisons {
             if g > cout[ile] {
                 continue;
             }
-            // on ne traverse que ses propres iles
-            if ile != depart && villes[ile].proprio != moi {
+            // on ne traverse que ses propres iles (sauf si les liaisons sont libres)
+            if !self.libre && ile != depart && villes[ile].proprio != moi {
                 continue;
             }
             for (k, p) in self.liens.iter().enumerate() {
@@ -373,12 +383,28 @@ impl Jeu {
     /// Dezoom vers l'echelle suivante (toute la carte doit etre a toi).
     /// Le rendement (or et soldats par seconde) de tous tes lieux est garde dans ta nouvelle
     /// capitale, et tout le reste est multiplie par le meme facteur (meme ratio qu'au debut).
+    /// Nombre de lieux d'une echelle superieure (toujours au moins 2 de plus que les nations).
+    pub fn lieux_voulus(&self, e: Echelle) -> usize {
+        match e {
+            Echelle::Ile => self.cfg.jeu.villes_total,
+            Echelle::Archipel => self.cfg.archipel.iles_total,
+            Echelle::Continent => self.cfg.continent.territoires_total,
+            // ton secteur x5, plus le noyau du boss
+            Echelle::Galaxie => self.cfg.espace.lieux_total.max(self.nb_ia + 2) * crate::galaxie::COPIES + 1,
+            _ => self.cfg.espace.lieux_total,
+        }
+        .max(self.nb_ia + 2)
+    }
+
     pub fn passer_echelle_suivante(&mut self) -> Result<Echelle, String> {
         let Some(suivante) = self.echelle.suivante() else {
             return Err(format!("{} est la derniere echelle", self.echelle.nom()));
         };
         if !self.gagne() {
             return Err(format!("Conquiers d'abord tout {}", self.echelle.nom()));
+        }
+        if suivante == Echelle::Galaxie {
+            return self.passer_en_galaxie();
         }
         let nb_lieux = self.nb_villes_joueur();
         // total des troupes du joueur a la fin de l'echelle (lieux + armees en route)
@@ -395,12 +421,7 @@ impl Jeu {
 
         let mut alea = Alea::new(self.seed ^ 0xA5A5_5A5A_1234_5678 ^ (suivante.numero() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let nb_ia = self.nb_ia;
-        let nb = match suivante {
-            Echelle::Archipel => self.cfg.archipel.iles_total,
-            Echelle::Continent => self.cfg.continent.territoires_total,
-            _ => self.cfg.espace.lieux_total,
-        }
-        .max(nb_ia + 2);
+        let nb = self.lieux_voulus(suivante);
         // la carte conquise : ta capitale en reprend la forme, l'animation la reduit dedans
         let liens: Vec<(usize, usize)> = self.liaisons.as_ref().map(|l| l.liens.iter().map(|p| (p.a, p.b)).collect()).unwrap_or_default();
         let empreinte = Empreinte::depuis(&self.carte, &self.villes.iter().map(|v| v.case).collect::<Vec<_>>(), &liens);
@@ -483,6 +504,10 @@ impl Jeu {
         self.ia_capitales = (1..=nb_ia).collect();
         self.ia_chrono = 0.0;
         self.ia_chrono_niveau = 0.0;
+        self.capitulation_a = None;
+        self.impacts.clear();
+        self.coffre = None;
+        self.coffre_chrono = 0.0;
         self.rapport(
             format!(
                 "DEZOOM vers {} : tes {nb_lieux} {} deviennent {} (meme production, echelle x{})",

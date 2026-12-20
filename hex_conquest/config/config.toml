@@ -5,14 +5,18 @@
 
 [jeu]
 ticks_par_seconde   = 64      # frequence de mise a jour de la simulation (64 fps logiques)
-or_depart           = 2500    # or du joueur au depart
+or_depart           = 0       # or du joueur au depart (0 : ta capitale monte avec ce qu'elle produit)
 soldats_depart      = 2500    # soldats dans la ville de depart (niveau 1)
 niveau_ville_depart = 1
 villes_total        = 25      # nombre TOTAL de villes sur l'ile (toi + IA + neutres)
 niveau_neutre       = 1       # niveau de toutes les villes neutres
-niveau_max_joueur   = 15      # niveau max des villes du joueur
-niveau_max_ia       = 10      # niveau max des villes des IA
+niveau_max_joueur   = 100     # niveau max de TES villes (iles, territoires, planetes...), a toutes les echelles
+# niveau max des villes des IA a chaque echelle :
+#                           ile archipel continent systeme secteur galaxie
+niveau_max_ia_par_echelle = [10, 15,      25,       50,     75,     100]
+niveau_max_boss     = 125     # la capitale du boss (le noyau de la galaxie)
 niveaux_perdus_a_la_capture = 3 # une ville capturee (par toi ou une IA, IA contre IA comprise) perd 3 niveaux (min 1)
+capitulation_pct    = 80      # quand tu tiens 80 % des lieux, tous les autres capitulent d'un coup (0 = jamais)
 secondes_par_case   = 3.0     # temps de deplacement d'une armee sur une case hexagonale
 neutres_produisent  = false   # true = les villes neutres produisent aussi des soldats
 
@@ -27,7 +31,7 @@ montagnes_pct  = 12     # % des plaines transformees en montagnes (grises, infra
 [ia]
 # L'IA bleue part de la ville la plus eloignee de ta capitale.
 active         = true
-or_depart      = 2500
+or_depart      = 0      # or de depart de chaque IA (0 : comme toi, elle monte avec ce qu'elle produit)
 soldats_depart = 2500
 reflexion_s    = 1.5    # elle decide toutes les 1.5 s de jeu
 amelioration_s = 3.0    # toutes les 3 s, chaque IA monte UNE ville d'un niveau, sans payer
@@ -37,8 +41,20 @@ fractions      = [0.1, 0.5] # elle envoie 10% OU 50% des soldats de la ville qui
                             # la plus petite part qui suffit pour gagner (jamais au hasard)
 attaque_min    = 1000   # une attaque fait au moins 1000 soldats sur l'ile
                         # (sur l'archipel : le total de tes troupes a la fin de l'ile)
-attaques_max   = 3      # max 3 armees bleues en route en meme temps
+# armees max d'une IA en route en meme temps, a chaque echelle :
+#                          ile archipel continent systeme secteur galaxie (boss)
+attaques_max_par_echelle = [1,  1,       2,        2,      2,      3]
 # Elle vise en priorite les villes les plus proches de sa capitale.
+
+# --- Difficulte (2026-12-20) ---
+depense_or             = true  # l'IA depense aussi son or pour s'ameliorer, comme ton auto level up
+depense_or_des_echelle = 2     # ... a partir de l'archipel (1 = des l'ile : tres dur a 10 IA)
+cout_or_ia             = 1.0   # prix des niveaux pour l'IA, x le tien (2 = elle monte 2x moins vite)
+coalition              = true  # quand tu tiens le plus de lieux, toutes les IA t'attaquent en premier
+# Le boss de la galaxie (une seule IA, au noyau) :
+boss_niveau_depart     = 50    # le noyau part du niveau 50 (il monte jusqu'a 125)
+boss_garnison          = 2.0   # garnison de depart = 2x ton armee entiere a la fin du secteur
+boss_production        = 10.0  # le noyau produit 10x plus qu'un systeme du meme niveau
 
 [archipel]
 # Echelle 2 : quand toute l'ile est a toi, on dezoome sur un archipel.
@@ -76,16 +92,55 @@ rayon_capitale    = 6    # rayon de ta capitale (l'echelle d'avant en reduit)
 
 [commandant]
 # Barre d'XP exponentielle : le 1er point coute xp_base, chaque suivant x xp_facteur
-#   (100, 150, 225, 338, ...). 1 point = +5% dans un des 3 bonus :
-#   degats  : +x% de puissance d'attaque
-#   vitesse : +x% de vitesse de deplacement des armees
-#   revenus : +x% de production d'or et de soldats
+#   (100, 150, 225, 338, ...). 1 niveau = 1 point a placer dans une des 7 stats :
+#   Attaque, Defense, Revenus, Vitesse : +5 % par point, max 50 %
+#   Recuperation : +5 % des soldats qui devaient mourir reviennent a ta capitale, max 50 %
+#   XP : +1 XP par soldat mort, jusqu'a 11 au total
+#   Chance : +5 par point, max 100 (meilleurs objets ; a 100, les coffres ont 3 lignes)
 xp_base           = 100
 xp_facteur        = 1.5
 pct_par_point     = 5
-bonus_max         = 50    # maximum par bonus (%)
-xp_par_soldat_tue = 1     # XP par soldat mort dans un combat ou tu es : les tiens ET ceux d'en face
+bonus_max         = 50    # maximum des stats en % (%)
+xp_par_soldat_tue = 1     # XP de base par soldat mort dans un combat ou tu es : les tiens ET ceux d'en face
 xp_par_conquete   = 0     # XP bonus par ville prise (x niveau de la ville) : 0 = seulement les morts
+xp_max_par_soldat = 11
+chance_par_point  = 5
+chance_max        = 100
+
+[coffres]
+# Un coffre apparait sur un lieu qui n'est pas a toi : prends le lieu pour l'ouvrir.
+# Il donne un objet (Casque, Plastron, Arme, Pantalon, Bottes) d'une rarete :
+#   Blanc 5 %, Vert 10 %, Bleu 15 %, Jaune 20 %, Rose 30 %, Violet 45 %, Rouge 65 %, Noir 100 %
+actifs            = true
+intervalle_s      = 90     # un coffre toutes les 90 s de jeu (un seul a la fois)
+#                    Blanc Vert Bleu Jaune Rose Violet Rouge Noir
+proba_chance_0    = [75,   15,  5,   4,    1,   0,     0,    0]
+proba_chance_max  = [0,    0,   0,   75,   15,  5,     4,    1]
+lignes_chance_max = 3      # a chance max : 3 objets par coffre
+# Recyclage : un objet de l'inventaire se change en pieces orange (clic droit dans l'inventaire).
+#                    Blanc Vert Bleu Jaune Rose Violet Rouge Noir
+recyclage         = [1,    2,   3,   4,    5,   6,     7,    8]
+# Avec les pieces, tu achetes un coffre. Le prix monte a chaque achat, puis reste au dernier prix.
+prix              = [10, 13, 15, 17, 20, 25, 30, 35, 50, 60, 75, 90, 100]
+
+# ---------------------------------------------------------------------
+#  Rythme des ameliorations (schema expo)
+#  Temps pour qu'une ville SEULE (avec son or a elle, sans bonus) passe au
+#  niveau suivant, en secondes de jeu. Le cout en or de chaque niveau en est
+#  tire : cout du niveau L+1 = temps(L) x or produit par seconde au niveau L.
+#  Meme rythme pour une ville, une ile, un territoire ou une planete (le
+#  facteur d'echelle multiplie la production ET les couts).
+#    1 -> 10  : 5 s en tout, chaque niveau 2x plus long que le precedent
+#    10 -> 11 : 5 s     11 -> 12 : 7 s     puis +1 s par niveau
+#    => 12 -> 13 : 8 s ... 24 -> 25 : 20 s ... 99 -> 100 : 95 s
+#    => niveau 25 en 3 min 19, niveau 100 en 1 h 16 (une ville seule)
+# ---------------------------------------------------------------------
+[amelioration]
+palier                  = 10
+duree_jusqu_au_palier_s = 5.0
+duree_palier_s          = 5.0
+duree_apres_palier_s    = 7.0
+pas_s                   = 1.0
 
 # ---------------------------------------------------------------------
 #  Stats des villes par niveau
@@ -94,8 +149,11 @@ xp_par_conquete   = 0     # XP bonus par ville prise (x niveau de la ville) : 0 
 #   rempart         : bonus de defense en % (+x%)
 #                     rempart 1  -> 1000 soldats defendent comme 1010
 #                     rempart 10 -> 1000 soldats defendent comme 1100
-#   min_gold_update : or necessaire pour passer A ce niveau (0 = niveau de base)
+#   (le cout de chaque niveau est calcule par [amelioration], plus haut)
 #   soldats_neutre  : soldats d'une ville neutre de ce niveau au debut
+#  Les niveaux s'arretent a 15 ici : le jeu continue la suite tout seul (meme ecart
+#  que les deux derniers niveaux) jusqu'au niveau 125 du boss.
+#  Ex. niveau 100 : 100 soldats/s, 100 or/s, rempart +100 %.
 # ---------------------------------------------------------------------
 
 [[niveaux]]
@@ -103,7 +161,6 @@ level = 1
 prod_unite = 1
 prod_gold = 1
 rempart = 1
-min_gold_update = 0
 soldats_neutre = 1000
 
 [[niveaux]]
@@ -111,7 +168,6 @@ level = 2
 prod_unite = 2
 prod_gold = 2
 rempart = 2
-min_gold_update = 50
 soldats_neutre = 2000
 
 [[niveaux]]
@@ -119,7 +175,6 @@ level = 3
 prod_unite = 3
 prod_gold = 3
 rempart = 3
-min_gold_update = 75
 soldats_neutre = 3000
 
 [[niveaux]]
@@ -127,7 +182,6 @@ level = 4
 prod_unite = 4
 prod_gold = 4
 rempart = 4
-min_gold_update = 100
 soldats_neutre = 4000
 
 [[niveaux]]
@@ -135,7 +189,6 @@ level = 5
 prod_unite = 5
 prod_gold = 5
 rempart = 5
-min_gold_update = 125
 soldats_neutre = 5000
 
 [[niveaux]]
@@ -143,7 +196,6 @@ level = 6
 prod_unite = 6
 prod_gold = 6
 rempart = 6
-min_gold_update = 150
 soldats_neutre = 6000
 
 [[niveaux]]
@@ -151,7 +203,6 @@ level = 7
 prod_unite = 7
 prod_gold = 7
 rempart = 7
-min_gold_update = 175
 soldats_neutre = 7000
 
 [[niveaux]]
@@ -159,7 +210,6 @@ level = 8
 prod_unite = 8
 prod_gold = 8
 rempart = 8
-min_gold_update = 200
 soldats_neutre = 8000
 
 [[niveaux]]
@@ -167,7 +217,6 @@ level = 9
 prod_unite = 9
 prod_gold = 9
 rempart = 9
-min_gold_update = 225
 soldats_neutre = 9000
 
 [[niveaux]]
@@ -175,7 +224,6 @@ level = 10
 prod_unite = 10
 prod_gold = 10
 rempart = 10
-min_gold_update = 250
 soldats_neutre = 10000
 
 [[niveaux]]
@@ -183,7 +231,6 @@ level = 11
 prod_unite = 11
 prod_gold = 11
 rempart = 11
-min_gold_update = 275
 soldats_neutre = 11000
 
 [[niveaux]]
@@ -191,7 +238,6 @@ level = 12
 prod_unite = 12
 prod_gold = 12
 rempart = 12
-min_gold_update = 300
 soldats_neutre = 12000
 
 [[niveaux]]
@@ -199,7 +245,6 @@ level = 13
 prod_unite = 13
 prod_gold = 13
 rempart = 13
-min_gold_update = 325
 soldats_neutre = 13000
 
 [[niveaux]]
@@ -207,7 +252,6 @@ level = 14
 prod_unite = 14
 prod_gold = 14
 rempart = 14
-min_gold_update = 350
 soldats_neutre = 14000
 
 [[niveaux]]
@@ -215,5 +259,4 @@ level = 15
 prod_unite = 15
 prod_gold = 15
 rempart = 15
-min_gold_update = 375
 soldats_neutre = 15000

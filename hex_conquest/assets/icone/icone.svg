@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Icone de Domination HexScale (Zaithan) : des hexagones emboites, de l'ile a la galaxie. -->
+  <defs>
+    <linearGradient id="nuit" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c2750"/><stop offset="1" stop-color="#070b18"/>
+    </linearGradient>
+    <linearGradient id="bleu" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7b9cff"/><stop offset="1" stop-color="#2a47b0"/>
+    </linearGradient>
+    <linearGradient id="or" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe39a"/><stop offset="1" stop-color="#f28c1f"/>
+    </linearGradient>
+  </defs>
+  <polygon points="512.0,44.0 917.3,278.0 917.3,746.0 512.0,980.0 106.7,746.0 106.7,278.0" fill="url(#nuit)" stroke="#f28c1f" stroke-width="56" stroke-linejoin="round"/>
+  <polygon points="512.0,182.0 797.8,347.0 797.8,677.0 512.0,842.0 226.2,677.0 226.2,347.0" fill="url(#bleu)" stroke="#070b18" stroke-width="20" stroke-linejoin="round"/>
+  <polygon points="512.0,222.0 546.6,242.0 546.6,282.0 512.0,302.0 477.4,282.0 477.4,242.0" fill="#0d1430" stroke="#9fb6ff" stroke-width="8" stroke-linejoin="round"/><polygon points="728.5,347.0 763.1,367.0 763.1,407.0 728.5,427.0 693.9,407.0 693.9,367.0" fill="#0d1430" stroke="#9fb6ff" stroke-width="8" stroke-linejoin="round"/><polygon points="728.5,597.0 763.1,617.0 763.1,657.0 728.5,677.0 693.9,657.0 693.9,617.0" fill="#0d1430" stroke="#9fb6ff" stroke-width="8" stroke-linejoin="round"/><polygon points="512.0,722.0 546.6,742.0 546.6,782.0 512.0,802.0 477.4,782.0 477.4,742.0" fill="#0d1430" stroke="#9fb6ff" stroke-width="8" stroke-linejoin="round"/><polygon points="295.5,597.0 330.1,617.0 330.1,657.0 295.5,677.0 260.9,657.0 260.9,617.0" fill="#0d1430" stroke="#9fb6ff" stroke-width="8" stroke-linejoin="round"/><polygon points="295.5,347.0 330.1,367.0 330.1,407.0 295.5,427.0 260.9,407.0 260.9,367.0" fill="#0d1430" stroke="#9fb6ff" stroke-width="8" stroke-linejoin="round"/>
+  <polygon points="512.0,347.0 654.9,429.5 654.9,594.5 512.0,677.0 369.1,594.5 369.1,429.5" fill="url(#or)" stroke="#070b18" stroke-width="18" stroke-linejoin="round"/>
+  <polygon points="512.0,454.0 562.2,483.0 562.2,541.0 512.0,570.0 461.8,541.0 461.8,483.0" fill="#fff6dc"/>
+</svg>

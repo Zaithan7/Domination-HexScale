@@ -14,8 +14,8 @@ use std::f32::consts::TAU;
 use crate::alea::Alea;
 use crate::carte::{Carte, Case, Terrain};
 use crate::config::EspaceConfig;
-use crate::echelle::{Echelle, Empreinte, Monde};
-use crate::reseau::{eloigner_ia, poser_routes, relier, CASE};
+use crate::echelle::{Echelle, Empreinte, Liaison, Liaisons, Monde};
+use crate::reseau::{dist_point_segment, eloigner_ia, pos, poser_routes, relier, CASE};
 
 /// Genere une carte de l'espace pour l'`echelle` (systeme, secteur, galaxie ou univers).
 pub fn generer(echelle: Echelle, cfg: &EspaceConfig, n: usize, nb_ia: usize, empreinte: Option<&Empreinte>, alea: &mut Alea) -> Option<Monde> {
@@ -111,7 +111,9 @@ pub fn generer(echelle: Echelle, cfg: &EspaceConfig, n: usize, nb_ia: usize, emp
     let rayons: Vec<i32> = (0..n).map(|i| if i == 0 { r0 } else { 2 + (alea.f32() < 0.35) as i32 }).collect();
 
     // 3. Routes spatiales : sans croisement, sans traverser le soleil ni une nebuleuse.
-    let aretes = relier(&centres, &rayons, &obstacles, 3.0 * dmin as f32 * CASE, cfg.ponts_max, cfg.ponts_retires_pct, alea)?;
+    //    Systeme solaire : pas de routes, on va en ligne droite vers n'importe quelle planete.
+    let systeme = echelle == Echelle::Systeme;
+    let aretes = if systeme { Vec::new() } else { relier(&centres, &rayons, &obstacles, 3.0 * dmin as f32 * CASE, cfg.ponts_max, cfg.ponts_retires_pct, alea)? };
 
     // 4. La carte : le vide, les obstacles, ta capitale (l'echelle d'avant en reduit), les autres lieux.
     let mut carte = Carte { largeur: l, hauteur: h, cases: vec![Terrain::Ocean; (l * h) as usize] };
@@ -134,13 +136,26 @@ pub fn generer(echelle: Echelle, cfg: &EspaceConfig, n: usize, nb_ia: usize, emp
             carte.poser(x, Terrain::Plaine);
         }
     }
-    let (liaisons, routes) = poser_routes(&mut carte, &centres, &aretes);
+    let (liaisons, routes) = if systeme {
+        // toutes les paires de planetes, sauf a travers le soleil ; on passe par n'importe quelle planete
+        let mut liens = Vec::new();
+        for a in 0..n {
+            for b in a + 1..n {
+                if dist_point_segment(pos(milieu), pos(centres[a]), pos(centres[b])) >= 4.5 * CASE {
+                    liens.push(Liaison { a, b, cases: centres[a].ligne(centres[b]) });
+                }
+            }
+        }
+        (Liaisons { liens, libre: true }, vec![false; carte.cases.len()])
+    } else {
+        poser_routes(&mut carte, &centres, &aretes)
+    };
     let etoile = (echelle == Echelle::Systeme).then_some(milieu);
     Some(Monde { carte, centres, liaisons, noyau, rayon: r0, routes, etoile })
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::config::Config;
     use crate::echelle::Echelle;
     use crate::jeu::{Jeu, Proprio};
@@ -162,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn de_l_ile_a_l_univers() {
+    fn de_l_ile_a_la_galaxie() {
         for seed in [3u64, 17, 29] {
             let (mut cfg, _) = Config::charger();
             cfg.carte.seed = seed;
@@ -179,25 +194,37 @@ mod tests {
                 e = suivante;
                 let (u_apres, _) = j.prod_totale();
                 assert!(((u_avant - u_apres) / u_avant).abs() < 1e-9, "{e:?} : rendement garde");
-                assert_eq!(j.villes.len(), 25, "{e:?}");
+                assert_eq!(j.villes.len(), j.lieux_voulus(e), "{e:?}");
                 assert!(j.villes[0].nom.contains(&nom), "{e:?} : ta nation garde son nom");
+                let galaxie = e == Echelle::Galaxie;
                 for id in 0..3 {
-                    assert_eq!(j.villes[id + 1].proprio, Proprio::Ia(id));
+                    if !galaxie {
+                        assert_eq!(j.villes[id + 1].proprio, Proprio::Ia(id));
+                    }
                 }
                 let a = j.liaisons.as_ref().unwrap();
                 let aretes: Vec<(usize, usize)> = a.liens.iter().map(|p| (p.a, p.b)).collect();
-                assert!(connexe(25, &aretes), "{e:?} : tout est relie");
+                assert!(connexe(j.villes.len(), &aretes), "{e:?} : tout est relie");
                 for p in &a.liens {
                     assert!(p.cases.windows(2).all(|w| w[0].distance(w[1]) == 1), "{e:?} : route continue");
-                    assert!(p.cases.iter().all(|c| j.carte.est_plaine(*c)), "{e:?} : route praticable");
+                    if !a.libre && e != Echelle::Continent && !galaxie {
+                        assert!(p.cases.iter().all(|c| j.carte.est_plaine(*c)), "{e:?} : route praticable");
+                    }
+                }
+                // tu peux attaquer : ile, continent et systeme -> partout, sinon tes voisins
+                let atteints = (1..j.villes.len()).filter(|&i| j.chemin(0, i).is_some()).count();
+                if matches!(e, Echelle::Continent | Echelle::Systeme) {
+                    assert_eq!(atteints, j.villes.len() - 1, "{e:?} : on attaque partout");
+                } else {
+                    assert!(atteints >= 1 && atteints < j.villes.len() - 1, "{e:?} : seulement par les liaisons ({atteints})");
                 }
                 for (i, v) in j.villes.iter().enumerate() {
                     assert_eq!(j.region_de(v.case), Some(i), "{e:?} : chaque lieu a sa region");
                 }
-                assert!(!j.souvenirs.is_empty(), "{e:?} : souvenirs de l'echelle d'avant");
+                assert!(galaxie || !j.souvenirs.is_empty(), "{e:?} : souvenirs de l'echelle d'avant");
             }
-            assert_eq!(j.echelle, Echelle::Univers);
-            assert!(j.passer_echelle_suivante().is_err(), "l'univers est la derniere echelle");
+            assert_eq!(j.echelle, Echelle::Galaxie);
+            assert!(j.passer_echelle_suivante().is_err(), "la galaxie est la derniere echelle de la demo");
         }
     }
 
@@ -219,7 +246,7 @@ mod tests {
 
     #[test]
     fn ia_joue_dans_l_espace() {
-        for fin in [Echelle::Systeme, Echelle::Galaxie, Echelle::Univers] {
+        for fin in [Echelle::Systeme, Echelle::Secteur] {
             let mut j = jusqu_a(21, 5, fin);
             let min = j.attaque_min_ia;
             for _ in 0..(64 * 600) {

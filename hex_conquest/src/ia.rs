@@ -8,8 +8,12 @@
 //! - une attaque fait au moins 1000 soldats sur l'ile, et sur l'archipel au moins le total
 //!   des troupes du joueur a la fin de l'ile (`Jeu::attaque_min_ia`).
 //!
+//! Plus dur depuis le 2026-12-20 :
+//! - elle depense aussi son or pour s'ameliorer, comme ton auto level up (`depense_or`) ;
+//! - coalition : quand tu tiens le plus de lieux, toutes les IA t'attaquent en premier (`coalition`).
+//!
 //! Limites pour ne pas inonder la carte :
-//! - au plus `attaques_max` armees en route en meme temps par IA (3 par defaut) ;
+//! - au plus `attaques_max_par_echelle` armees en route en meme temps par IA (1, 1, 2, 2, 2, 3) ;
 //! - chaque IA vise d'abord les villes les plus proches de SA capitale
 //!   (elle s'etend en tache d'huile autour de chez elle).
 
@@ -27,14 +31,14 @@ impl Jeu {
 
     /// Toutes les `amelioration_s` secondes (lente 5 s, normale 3 s, rapide 1 s) :
     /// chaque IA monte d'un niveau sa ville la plus basse, SANS payer (elle ne regarde pas son or).
-    /// Niveau 10 max ; a egalite, la ville la plus proche de sa capitale d'abord.
+    /// Plafond selon l'echelle (10, 15, 25, 50, 75, 100 ; 125 pour le noyau du boss) ;
+    /// a egalite, la ville la plus proche de sa capitale d'abord.
     pub(crate) fn ia_monter_un_niveau(&mut self) {
         for id in 0..self.nb_ia {
             let moi = Proprio::Ia(id);
-            let max = self.niveau_max(moi);
             let capitale = self.villes[self.ia_capitales[id]].case;
             let ville = (0..self.villes.len())
-                .filter(|&i| self.villes[i].proprio == moi && self.villes[i].level < max)
+                .filter(|&i| self.villes[i].proprio == moi && self.villes[i].level < self.niveau_max_ville(i))
                 .min_by_key(|&i| (self.villes[i].level, capitale.distance(self.villes[i].case)));
             if let Some(i) = ville {
                 self.villes[i].level += 1;
@@ -42,12 +46,21 @@ impl Jeu {
         }
     }
 
+    /// Tu tiens plus de lieux que chaque IA (a egalite, non).
+    pub(crate) fn joueur_en_tete(&self) -> bool {
+        let toi = self.nb_villes(Proprio::Joueur);
+        (0..self.nb_ia).all(|id| self.nb_villes(Proprio::Ia(id)) < toi)
+    }
+
     fn ia_penser_une(&mut self, id: usize) {
         let moi = Proprio::Ia(id);
-        // (les ameliorations se font a part, au rythme fixe de `ia_monter_un_niveau`)
+        // En plus de son niveau gratuit (`ia_monter_un_niveau`), elle depense son or comme toi.
+        if self.cfg.ia.depense_or && self.echelle.numero() >= self.cfg.ia.depense_or_des_echelle {
+            self.ameliorer_tout(moi);
+        }
 
         // Attaquer, dans la limite des attaques simultanees.
-        let max = self.cfg.ia.attaques_max;
+        let max = self.attaques_max_ia();
         let marge = self.cfg.ia.marge_attaque.max(1.0);
         let mut fractions: Vec<f64> = self.cfg.ia.fractions.iter().map(|f| f.clamp(0.01, 1.0)).collect();
         fractions.sort_by(|a, b| a.total_cmp(b));
@@ -59,7 +72,9 @@ impl Jeu {
             .filter(|&i| self.villes[i].proprio != moi)
             .filter(|&i| !self.armees.iter().any(|a| a.proprio == moi && a.cible == i))
             .collect();
-        cibles.sort_by_key(|&i| capitale.distance(self.villes[i].case));
+        // Coalition : si tu tiens le plus de lieux, tes lieux passent en premier.
+        let coalition = self.cfg.ia.coalition && self.joueur_en_tete();
+        cibles.sort_by_key(|&i| (!(coalition && self.villes[i].proprio == Proprio::Joueur), capitale.distance(self.villes[i].case)));
 
         for dst in cibles {
             let en_cours = self.armees.iter().filter(|a| a.proprio == moi).count();
@@ -67,7 +82,7 @@ impl Jeu {
                 return;
             }
             let v = &self.villes[dst];
-            let defense = v.soldats * self.cfg.niveau(v.level).multiplicateur_defense();
+            let defense = self.defense_de(dst);
             let besoin = (defense * marge + 20.0).ceil();
             let case_cible = v.case;
 
