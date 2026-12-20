@@ -69,6 +69,12 @@ fn conf() -> Conf {
         sample_count: 4,
         // plein ecran ou fenetre : le choix enregistre dans Settings
         fullscreen: Reglages::charger().plein_ecran,
+        // icone de la fenetre et de la barre des taches (assets/icone, voir generer.sh)
+        icon: Some(macroquad::miniquad::conf::Icon {
+            small: *include_bytes!("../assets/icone/icone_16.rgba"),
+            medium: *include_bytes!("../assets/icone/icone_32.rgba"),
+            big: *include_bytes!("../assets/icone/icone_64.rgba"),
+        }),
         ..Default::default()
     }
 }

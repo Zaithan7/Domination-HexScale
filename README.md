@@ -1,5 +1,7 @@
 # Domination HexScale
 
+<img src="hex_conquest/assets/icone/icone.svg" width="96" alt="Icône de Domination HexScale">
+
 Jeu de stratégie et de conquête sur cartes hexagonales, en solo et hors ligne, écrit en Rust (macroquad).
 
 - **Échelle 1, l'île** : 25 villes, contre 1, 3, 5 ou 10 IA en chacun pour soi (10 IA lentes par défaut).

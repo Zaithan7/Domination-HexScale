@@ -5,9 +5,17 @@ Jeu de conquête solo, hors ligne, à échelles : une île hexagonale, puis un a
 ```powershell
 cargo run --release   # jouer
 cargo test            # tests des règles
-# exe Windows depuis WSL :
-cargo build --release --target x86_64-pc-windows-gnu
 ```
+
+Exe Windows depuis WSL :
+
+```bash
+./publier_windows.sh
+```
+
+Le script compile l'exe et le publie dans `%USERPROFILE%\Jeux\Domination HexScale\`, avec un raccourci sur le Bureau. Lancé depuis le dossier WSL (`\\wsl.localhost\...`), Windows prend l'exe pour un fichier réseau et affiche un avertissement de sécurité. Tes réglages et tes stats ne sont jamais écrasés.
+
+L'icône du jeu est dans `assets/icone/` : `icone.svg` est la source, et `generer.sh` refait l'`.ico` de l'exe et les images de la fenêtre.
 
 ## Commandes
 
